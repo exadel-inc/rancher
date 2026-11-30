@@ -32,7 +32,8 @@ import (
 )
 
 const (
-	impersonationLabel = "authz.cluster.cattle.io/impersonator"
+	// ImpersonationLabel marks the namespace, service accounts, cluster roles and bindings created for impersonation.
+	ImpersonationLabel = "authz.cluster.cattle.io/impersonator"
 	// ImpersonationNamespace is the namespace where impersonation service accounts live.
 	ImpersonationNamespace = "cattle-impersonation-system"
 	// ImpersonationPrefix is the prefix for impersonation roles, bindings, and service accounts.
@@ -200,7 +201,7 @@ func (i *impersonator) createServiceAccount(name string, role *rbacv1.ClusterRol
 				Name:      name,
 				Namespace: ImpersonationNamespace,
 				Labels: map[string]string{
-					impersonationLabel: "true",
+					ImpersonationLabel: "true",
 				},
 				// Use the clusterrole as the owner for the purposes of automatic cleanup
 				OwnerReferences: []metav1.OwnerReference{{
@@ -235,7 +236,7 @@ func (i *impersonator) createNamespace() error {
 			ObjectMeta: metav1.ObjectMeta{
 				Name: ImpersonationNamespace,
 				Labels: map[string]string{
-					impersonationLabel: "true",
+					ImpersonationLabel: "true",
 				},
 			},
 		})
@@ -282,7 +283,7 @@ func (i *impersonator) createRole(name string, rules []rbacv1.PolicyRule) (*rbac
 			ObjectMeta: metav1.ObjectMeta{
 				Name: name,
 				Labels: map[string]string{
-					impersonationLabel: "true",
+					ImpersonationLabel: "true",
 				},
 			},
 			Rules:           rules,
@@ -368,7 +369,7 @@ func (i *impersonator) createRoleBinding(name string, role *rbacv1.ClusterRole, 
 					Kind:       "ClusterRole",
 				}},
 				Labels: map[string]string{
-					impersonationLabel: "true",
+					ImpersonationLabel: "true",
 				},
 			},
 			Subjects: []rbacv1.Subject{

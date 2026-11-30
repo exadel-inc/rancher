@@ -6,6 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/rancher/rancher/pkg/api/steve/proxy"
 	v1 "github.com/rancher/rancher/pkg/generated/norman/core/v1"
 	v3 "github.com/rancher/rancher/pkg/generated/norman/management.cattle.io/v3"
 	"github.com/rancher/rancher/pkg/settings"
@@ -48,9 +49,9 @@ func (gc *metricGarbageCollector) metricGarbageCollection() {
 		return
 	}
 	for _, cluster := range clusters {
-		if _, ok := observedResourceNames[cluster.Name]; !ok {
-			observedResourceNames[cluster.Name] = true
-		}
+		observedResourceNames[cluster.Name] = true
+		// remotedialer metrics are labeled with the steve proxy client key, not the bare cluster name
+		observedResourceNames[proxy.Prefix+cluster.Name] = true
 	}
 	// Get Nodes
 	nodes, err := gc.nodeLister.List("", labels.Everything())

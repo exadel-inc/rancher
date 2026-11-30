@@ -19,6 +19,7 @@ func Test_isGitSSH(t *testing.T) {
 		{"git@github.com:user/repo.git", true},
 		{"git@gitlab.com:user/repo-with-dashes.git", true},
 		{"git@gitlab.com:user/repo", true},
+		{"git@github.com:my-org/charts.git", true},
 		{"ssh://git@git.domain.com:443/repo", true},
 		// False cases
 		{"https://github.com/user/repo.git", false},

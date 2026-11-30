@@ -20,6 +20,10 @@ func Test_isGitSSH(t *testing.T) {
 		{"git@gitlab.com:user/repo-with-dashes.git", true},
 		{"git@gitlab.com:user/repo", true},
 		{"ssh://git@git.domain.com:443/repo", true},
+		{"git@ssh.dev.azure.com:v3/org/project/repo", true},
+		{"ssh://git@ssh.dev.azure.com/v3/org/project/repo", true},
+		{"ssh://git@ssh.dev.azure.com:22/v3/org/project/repo", true},
+		{"git@github.com:user1/repo.git", true},
 		// False cases
 		{"https://github.com/user/repo.git", false},
 		{"http://gitlab.com/user/repo.git", false},
@@ -27,6 +31,9 @@ func Test_isGitSSH(t *testing.T) {
 		{"http://gitlab.com", false},
 		{"git@gitlab.com", false},
 		{"ftp://git@gitlab.com:22/repo", false},
+		{"git@gitlab.com:", false},
+		{"git@gitlab.com:user/", false},
+		{"ssh://git@gitlab.com:abc/repo", false},
 	}
 	assert := assertlib.New(t)
 	for _, tc := range testCases {

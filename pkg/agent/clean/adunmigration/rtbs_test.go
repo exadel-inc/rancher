@@ -245,3 +245,15 @@ func TestIdentifyGRBs(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentifyGRBsAssignsToOwningWorkUnit(t *testing.T) {
+	t.Parallel()
+
+	workunitList := []migrateUserWorkUnit{guidOriginalWorkunit(), guidOriginalGuidDuplicateWorkunit()}
+	grbList := v3.GlobalRoleBindingList{Items: []v3.GlobalRoleBinding{{UserName: testDuplicateGuidLocalName}}}
+
+	identifyGRBs(&workunitList, &grbList)
+
+	assert.Empty(t, workunitList[0].duplicateLocalGRBs, "GRB must not be assigned to an unrelated work unit")
+	assert.Len(t, workunitList[1].duplicateLocalGRBs, 1, "GRB must be assigned to the work unit owning the duplicate user")
+}

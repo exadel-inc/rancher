@@ -54,7 +54,7 @@ func IsBundled(dir string) bool {
 // [anything]@[anything]:[anything]
 // ssh://<user>@<mydomain.example>:<port>/<path>/<repository-name>
 func isGitSSH(gitURL string) bool {
-	pattern1 := `^[^:/]+@[^:]+:[a-zA-Z]+/[^/]+$`
+	pattern1 := `^[^:/]+@[^:]+:[\w.-]+/[^/]+$`
 	pattern2 := `^ssh://[^@]+@[^:]+:\d+/.+$`
 
 	// Check if the input matches either of the two patterns.

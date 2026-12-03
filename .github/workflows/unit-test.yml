@@ -1,5 +1,11 @@
 name: Unit Tests
-on: [workflow_dispatch, workflow_call]
+on:
+  workflow_dispatch:
+  workflow_call:
+  # Upstream reaches this only through pull-request.yml, whose image-build jobs
+  # need self-hosted runners this organisation does not have. Triggering on
+  # pull_request directly keeps the unit tests as a PR gate without them.
+  pull_request:
 
 permissions:
   contents: read
@@ -7,12 +13,11 @@ permissions:
 
 jobs:
   unit-test:
-    runs-on:
-      - runs-on
-      - spot=false
-      - runner=8cpu-linux-arm64
-      - run-id=${{ github.run_id }}
-    timeout-minutes: 60
+    # Upstream uses an 8cpu arm64 runs-on.com runner; that provider is not set up
+    # for this organisation. A GitHub-hosted runner is smaller, so the budget is
+    # raised from upstream's 60 minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

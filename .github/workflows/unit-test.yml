@@ -32,6 +32,22 @@ jobs:
       - name: Set toolchain version
         run: go env -w GOTOOLCHAIN=go1.27.4+auto
 
+      # `go test` resolves the module graph itself, so one truncated response from
+      # the module proxy fails every package that needed it: the first run of this
+      # workflow lost 2561 packages to a single INTERNAL_ERROR on rancher/apiserver
+      # and reported them as `[setup failed]`, with no test having run. Fetching up
+      # front, with retries, keeps a proxy hiccup out of the test result.
+      - name: Download modules
+        run: |
+          for attempt in 1 2 3; do
+            if go mod download; then
+              exit 0
+            fi
+            echo "::warning::go mod download failed (attempt ${attempt}/3); retrying"
+            sleep $((attempt * 15))
+          done
+          exit 1
+
       - name: Run unit tests
         run: go test -cover -tags=test ./pkg/...
 

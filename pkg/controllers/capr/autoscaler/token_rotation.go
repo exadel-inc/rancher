@@ -115,16 +115,22 @@ func (h *autoscalerHandler) renewToken(token *v3.Token) error {
 	// Update the kubeconfig secret with the new token
 	clusterName := token.Labels[capi.ClusterNameLabel]
 
-	// Find the capi cluster to update the secret
-	// Since clusters are cluster-scoped, we use "" as namespace and filter by label selector
-	clusters, err := h.capiClusterCache.List("", labels.SelectorFromSet(labels.Set{
-		capi.ClusterNameLabel: clusterName,
-	}))
-
+	// Tokens are cluster-scoped and carry no namespace, so search all namespaces. Match on name
+	// rather than a label selector: capi.Cluster objects are not labelled with ClusterNameLabel.
+	allClusters, err := h.capiClusterCache.List("", labels.Everything())
 	if err != nil {
 		logrus.Errorf("[autoscaler] Failed to list clusters for token %s: %v", newToken.Name, err)
 		return fmt.Errorf("failed to list clusters for token %s: %v", newToken.Name, err)
-	} else if len(clusters) == 0 {
+	}
+
+	var clusters []*capi.Cluster
+	for _, c := range allClusters {
+		if c.Name == clusterName {
+			clusters = append(clusters, c)
+		}
+	}
+
+	if len(clusters) == 0 {
 		logrus.Errorf("[autoscaler] No cluster found for token %s with name %s", newToken.Name, clusterName)
 		return fmt.Errorf("no cluster found for token %s with name %s", newToken.Name, clusterName)
 	} else if len(clusters) > 1 {

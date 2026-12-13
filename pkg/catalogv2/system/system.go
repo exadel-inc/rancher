@@ -103,6 +103,10 @@ type desired struct {
 	// refresh is set once the chart is queued by enqueueAll, and cleared when Ensure replaces the chart with new
 	// values. See processNextItem.
 	refresh bool
+	// previousValues are the values this chart was desired with before Ensure replaced them, kept until the new
+	// values are installed so that keys Rancher stopped supplying (e.g. deleted from the rancher-config ConfigMap)
+	// can be removed from the release.
+	previousValues map[string]any
 }
 
 type HelmClient interface {
@@ -287,9 +291,18 @@ func (m *Manager) processNextItem(queue workqueue.TypedRateLimitingInterface[rel
 		values.TakeOwnership = true
 	}
 
-	if err := m.installChart(chart.key, values); err != nil {
+	if err := m.installChart(chart.key, values, chart.previousValues); err != nil {
 		queue.AddRateLimited(key)
 		return true
+	}
+
+	if chart.previousValues != nil {
+		m.desiredMu.Lock()
+		if current, ok := m.desiredCharts[key]; ok && current.key == chart.key && equality.Semantic.DeepEqual(current.values, chart.values) {
+			current.previousValues = nil
+			m.desiredCharts[key] = current
+		}
+		m.desiredMu.Unlock()
 	}
 
 	queue.Forget(key)
@@ -305,8 +318,8 @@ func getIntervalOrDefault(interval string) time.Duration {
 	return time.Duration(i) * time.Second
 }
 
-func (m *Manager) installChart(key desiredKey, values desiredValues) error {
-	err := m.install(key.namespace, key.chartName, key.releaseName, key.minVersion, key.exactVersion, values.Values, values.TakeOwnership, key.installImageOverride)
+func (m *Manager) installChart(key desiredKey, values desiredValues, previousValues map[string]any) error {
+	err := m.install(key.namespace, key.chartName, key.releaseName, key.minVersion, key.exactVersion, values.Values, previousValues, values.TakeOwnership, key.installImageOverride)
 	if errors.Is(err, repo.ErrNoChartName) || apierrors.IsNotFound(err) {
 		logrus.Errorf("Failed to find system chart %s, will retry: %v", key.chartName, err)
 	} else if err != nil {
@@ -365,8 +378,17 @@ func (m *Manager) Ensure(namespace, chartName, releaseName, minVersion, exactVer
 	m.desiredMu.Lock()
 	defer m.desiredMu.Unlock()
 
-	if existing, ok := m.desiredCharts[key]; ok && existing.key == chart.key && equality.Semantic.DeepEqual(existing.values, chart.values) {
+	existing, ok := m.desiredCharts[key]
+	if ok && existing.key == chart.key && equality.Semantic.DeepEqual(existing.values, chart.values) {
 		return nil
+	}
+	if ok {
+		// Keep the oldest values not yet replaced by an install, so that keys removed across several Ensure calls
+		// are all removed from the release.
+		chart.previousValues = existing.previousValues
+		if chart.previousValues == nil {
+			chart.previousValues = existing.values.Values
+		}
 	}
 
 	m.desiredCharts[key] = chart
@@ -389,7 +411,7 @@ func (m *Manager) Remove(namespace, releaseName string) {
 // If no version is provided, it will try to install the latest version available.
 // If a release with the version to be installed is already installed, or is pending install, upgrade or rollback, this
 // does nothing.
-func (m *Manager) install(namespace, chartName, releaseName, minVersion, exactVersion string, values map[string]any, takeOwnership bool, installImageOverride string) error {
+func (m *Manager) install(namespace, chartName, releaseName, minVersion, exactVersion string, values, previousValues map[string]any, takeOwnership bool, installImageOverride string) error {
 	index, err := m.content.Index("", "rancher-charts", "", true)
 	if err != nil {
 		return err
@@ -426,7 +448,7 @@ func (m *Manager) install(namespace, chartName, releaseName, minVersion, exactVe
 	}
 
 	// If the chart version is already installed, we do nothing
-	installed, desiredVersion, desiredValue, err := m.isInstalled(namespace, releaseName, minVersion, chart.Version, isExact, values)
+	installed, desiredVersion, desiredValue, err := m.isInstalled(namespace, releaseName, minVersion, chart.Version, isExact, values, previousValues)
 	if err != nil {
 		return err
 	} else if installed {
@@ -606,20 +628,26 @@ func podDone(chart string, newPod *v1.Pod) (bool, error) {
 
 // isInstalled gets all releases for a particular namespace and name that has the status action.ListDeployed.
 // It calls the desiredVersionAndValues function with it to return if the chart is installed, the desired version and the desired values for it.
-func (m *Manager) isInstalled(namespace, name, minVersion, desiredVersion string, isExact bool, desiredValue map[string]any) (bool, string, map[string]any, error) {
+func (m *Manager) isInstalled(namespace, name, minVersion, desiredVersion string, isExact bool, desiredValue, previousValues map[string]any) (bool, string, map[string]any, error) {
 	releases, err := m.helmClient.ListReleases(namespace, name, action.ListDeployed)
 	if err != nil {
 		return false, "", nil, err
 	}
 
-	return desiredVersionAndValues(releases, minVersion, desiredVersion, isExact, desiredValue)
+	return desiredVersionAndValues(releases, minVersion, desiredVersion, isExact, desiredValue, previousValues)
 }
 
 // desiredVersionAndValues returns whether the release is installed. If not, it returns the desired version and Helm values.
 // Callers must provide the desired version. If isExact is true, then the resulting value is the desiredVersion, which
 // may result in a forced upgrade or downgrade. Otherwise, the desiredVersion signifies the latest version, which may
 // or may not be installed, depending on the value of the min version.
-func desiredVersionAndValues(releases []*release.Release, minVersion, desiredVersion string, isExact bool, desiredValues map[string]any) (bool, string, map[string]any, error) {
+//
+// The desired values are merged onto the deployed release's values rather than replacing them, so values set on the
+// release by other means (e.g. a user upgrading the chart through the UI) are kept. Only keys present in
+// previousValues, the values Rancher itself last supplied, and absent from desiredValues are removed. When
+// previousValues is unknown (nil, e.g. after a Rancher restart) nothing is removed: keeping a stale value is preferred
+// over dropping one that Rancher cannot tell it owns.
+func desiredVersionAndValues(releases []*release.Release, minVersion, desiredVersion string, isExact bool, desiredValues, previousValues map[string]any) (bool, string, map[string]any, error) {
 	for _, r := range releases {
 		if r.Info.Status != releasecommon.StatusDeployed {
 			continue
@@ -642,7 +670,23 @@ func desiredVersionAndValues(releases []*release.Release, minVersion, desiredVer
 			return false, "", nil, err
 		}
 
-		patchedJSON, err := jsonpatch.MergePatch(actualValueJSON, desiredValuesJSON)
+		baseJSON := actualValueJSON
+		if previousValues != nil {
+			previousValuesJSON, err := json.Marshal(previousValues)
+			if err != nil {
+				return false, "", nil, err
+			}
+			// The merge patch from the previous to the desired values sets removed keys to null, which deletes them.
+			removalPatch, err := jsonpatch.CreateMergePatch(previousValuesJSON, desiredValuesJSON)
+			if err != nil {
+				return false, "", nil, err
+			}
+			if baseJSON, err = jsonpatch.MergePatch(actualValueJSON, removalPatch); err != nil {
+				return false, "", nil, err
+			}
+		}
+
+		patchedJSON, err := jsonpatch.MergePatch(baseJSON, desiredValuesJSON)
 		if err != nil {
 			return false, "", nil, err
 		}

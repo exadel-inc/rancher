@@ -533,7 +533,7 @@ func TestInstallCharts(t *testing.T) {
 				operation:  mockOperationClient,
 			}
 			for chart, values := range test.desiredCharts {
-				err := manager.installChart(chart, values)
+				err := manager.installChart(chart, values, nil)
 				if test.expectedErrors != nil && test.expectedErrors[chart.chartName] != nil {
 					assert.Contains(t, err.Error(), test.expectedErrors[chart.chartName].Error())
 				} else {
@@ -708,6 +708,21 @@ func TestEnsureQueuesOnlyOnChange(t *testing.T) {
 	assert.Equal(t, 1, m.queue.Len())
 	assert.Len(t, m.desiredCharts, 2)
 	assert.Equal(t, "2.0.0", m.desiredCharts[fleet].key.exactVersion)
+}
+
+func TestEnsureKeepsPreviousValuesUntilInstalled(t *testing.T) {
+	t.Parallel()
+
+	m := newQueueTestManager(t, nil, func(namespace, name string) ([]*release.Release, error) {
+		return nil, nil
+	})
+	fleet := releaseKey{namespace: "cattle-fleet-system", releaseName: "fleet"}
+
+	ensureTestChart(m, fleet.namespace, fleet.releaseName, map[string]any{"a": "1", "b": "2"})
+	assert.Nil(t, m.desiredCharts[fleet].previousValues)
+	ensureTestChart(m, fleet.namespace, fleet.releaseName, map[string]any{"a": "1"})
+	ensureTestChart(m, fleet.namespace, fleet.releaseName, map[string]any{})
+	assert.Equal(t, map[string]any{"a": "1", "b": "2"}, m.desiredCharts[fleet].previousValues)
 }
 
 // popQueue takes the next item off the queue without installing it.

@@ -279,7 +279,7 @@ func TestIsInstalled(t *testing.T) {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			installed, version, values, err := desiredVersionAndValues(releases, test.minVersion, test.latestVersion, false, test.desiredValues)
+			installed, version, values, err := desiredVersionAndValues(releases, test.minVersion, test.latestVersion, false, test.desiredValues, nil)
 			assert.Equal(t, test.expectedInstalled, installed)
 			assert.Equal(t, test.expectedVersion, version)
 			assert.Equal(t, test.expectedValues, values)
@@ -395,13 +395,45 @@ func TestIsInstalledExactVersion(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			// Note that the minVersion argument must be an empty string.
-			installed, version, values, err := desiredVersionAndValues(releases, "", test.desiredVersion, test.isExact, test.desiredValues)
+			installed, version, values, err := desiredVersionAndValues(releases, "", test.desiredVersion, test.isExact, test.desiredValues, nil)
 			assert.Equal(t, test.expectedInstalled, installed)
 			assert.Equal(t, test.expectedVersion, version)
 			assert.Equal(t, test.expectedValues, values)
 			assert.Equal(t, test.expectedErr, err != nil)
 		})
 	}
+}
+
+func TestDesiredValuesRemovesKeysRancherNoLongerSupplies(t *testing.T) {
+	t.Parallel()
+
+	releases := []*release.Release{
+		{
+			Name:  "rancher-webhook",
+			Info:  &release.Info{Status: releasecommon.StatusDeployed},
+			Chart: &chart.Chart{Metadata: &chart.Metadata{Version: "1.0.0"}},
+			Config: map[string]any{
+				"name":     "Pablo",
+				"foo":      "bar",
+				"nested":   map[string]any{"a": "1", "b": "2"},
+				"userOnly": "kept",
+			},
+		},
+	}
+	previous := map[string]any{"name": "Pablo", "foo": "bar", "nested": map[string]any{"a": "1", "b": "2"}}
+	desired := map[string]any{"name": "Pablo", "nested": map[string]any{"a": "1"}}
+
+	installed, version, values, err := desiredVersionAndValues(releases, "", "1.0.0", false, desired, previous)
+	assert.NoError(t, err)
+	assert.False(t, installed)
+	assert.Equal(t, "1.0.0", version)
+	assert.Equal(t, map[string]any{"name": "Pablo", "nested": map[string]any{"a": "1"}, "userOnly": "kept"}, values)
+
+	// Once the release matches the desired values, it is considered installed.
+	releases[0].Config = values
+	installed, _, _, err = desiredVersionAndValues(releases, "", "1.0.0", false, desired, previous)
+	assert.NoError(t, err)
+	assert.True(t, installed)
 }
 
 func TestInstall(t *testing.T) {
@@ -687,7 +719,7 @@ func TestInstall(t *testing.T) {
 			podsMock.On("Get", test.mocks.upgradeOutput.Status.PodNamespace, test.mocks.upgradeOutput.Status.PodName, metav1.GetOptions{}).Return(test.mocks.podGetOutput, test.mocks.podGetError)
 		}
 		manager, _ := NewManager(context.TODO(), contentMock, opsMock, podsMock, settingsMock, clusterRepoMock, helmMock)
-		err := manager.install(test.input.namespace, test.input.chartName, test.input.releaseName, test.input.minVersion, test.input.exactVersion, test.input.values, test.input.takeOwnership, test.input.installImageOverride)
+		err := manager.install(test.input.namespace, test.input.chartName, test.input.releaseName, test.input.minVersion, test.input.exactVersion, test.input.values, nil, test.input.takeOwnership, test.input.installImageOverride)
 		if test.expected == nil {
 			asserts.Nil(err, test.name)
 		} else {

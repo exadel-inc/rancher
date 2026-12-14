@@ -225,6 +225,11 @@ func (n *netpolMgr) handleHostNetwork(clusterNamespace string) error {
 		}
 
 		// other CNIs
+		// CNIs such as AWS VPC CNI (EKS) and Azure CNI (AKS) do not populate spec.podCIDR; there is nothing to allow for such nodes.
+		if node.Spec.PodCIDR == "" {
+			logrus.Debugf("netpolMgr: handleHostNetwork: node %v has no PodCIDR, skipping", node.Name)
+			continue
+		}
 		podCIDRFirstIP, _, err := net.ParseCIDR(node.Spec.PodCIDR)
 		if err != nil {
 			logrus.Debugf("netpolMgr: handleHostNetwork: node=%+v", node)

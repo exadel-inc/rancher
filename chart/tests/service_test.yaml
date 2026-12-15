@@ -79,3 +79,19 @@ tests:
     - equal:
         path: spec.ports[0].targetPort
         value: 444
+- it: should render when service values are absent (helm upgrade --reuse-values from older chart)
+  set:
+    service: null
+  documentIndex: 0
+  asserts:
+  - isNull:
+      path: spec.type
+  - isNull:
+      path: metadata.annotations
+  - contains:
+      path: spec.ports
+      content:
+        port: 80
+        targetPort: 80
+        protocol: TCP
+        name: http

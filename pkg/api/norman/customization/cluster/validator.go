@@ -697,10 +697,12 @@ func validateGKEClusterName(client v3.ClusterInterface, spec *v32.ClusterSpec) e
 	name := spec.GKEConfig.ClusterName
 	region := spec.GKEConfig.Region
 	zone := spec.GKEConfig.Zone
+	projectID := spec.GKEConfig.ProjectID
 	msgSuffix := fmt.Sprintf("in region [%s]", region)
 	if region == "" {
 		msgSuffix = fmt.Sprintf("in zone [%s]", spec.GKEConfig.Zone)
 	}
+	msgSuffix += fmt.Sprintf(" in project [%s]", projectID)
 
 	// cluster client is being used instead of lister to avoid the use of an outdated cache
 	clusters, err := client.List(metav1.ListOptions{})
@@ -713,6 +715,9 @@ func validateGKEClusterName(client v3.ClusterInterface, spec *v32.ClusterSpec) e
 			continue
 		}
 		if name != cluster.Spec.GKEConfig.ClusterName {
+			continue
+		}
+		if projectID != cluster.Spec.GKEConfig.ProjectID {
 			continue
 		}
 		if region != "" && region != cluster.Spec.GKEConfig.Region {

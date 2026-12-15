@@ -64,7 +64,7 @@ type CustomizeStore struct {
 func (s *CustomizeStore) Create(apiContext *types.APIContext, schema *types.Schema, data map[string]interface{}) (map[string]interface{}, error) {
 	setSelector(schema.ID, data)
 	setWorkloadSpecificDefaults(schema.ID, data)
-	setSecrets(apiContext, data, convert.ToString(data["namespaceId"]), true)
+	setSecrets(apiContext, data, convert.ToString(data["namespaceId"]))
 	if err := setPorts(convert.ToString(data["name"]), data); err != nil {
 		return nil, err
 	}
@@ -85,9 +85,7 @@ func (s *CustomizeStore) Update(apiContext *types.APIContext, schema *types.Sche
 	}
 	setScheduling(apiContext, data)
 	setStrategy(data)
-	if err := setSecrets(apiContext, data, splitted[0], false); err != nil {
-		return nil, err
-	}
+	setSecrets(apiContext, data, splitted[0])
 
 	err := s.validateStatefulSetVolume(schema, data)
 	if err != nil {
@@ -195,36 +193,35 @@ func setSelector(schemaID string, data map[string]interface{}) {
 	}
 }
 
-func getSecrets(apiContext *types.APIContext, data map[string]interface{}, namespaceID string) *[]corev1.LocalObjectReference {
-	imagePullSecrets, _ := data["imagePullSecrets"].([]corev1.LocalObjectReference)
+func getSecrets(apiContext *types.APIContext, data map[string]interface{}, namespaceID string) []corev1.LocalObjectReference {
+	var imagePullSecrets []corev1.LocalObjectReference
+	if err := convert.ToObj(data["imagePullSecrets"], &imagePullSecrets); err != nil {
+		logrus.Warnf("Failed to parse imagePullSecrets: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, secret := range imagePullSecrets {
+		seen[secret.Name] = true
+	}
 	if containers, _ := values.GetSlice(data, "containers"); len(containers) > 0 {
 		domainToCreds := getCreds(apiContext, namespaceID)
 		for _, container := range containers {
 			if image := convert.ToString(container["image"]); image != "" {
-				domain := getDomain(image)
-				if secrets, ok := domainToCreds[domain]; ok {
-					imagePullSecrets = append(imagePullSecrets, secrets...)
+				for _, secret := range domainToCreds[getDomain(image)] {
+					if !seen[secret.Name] {
+						seen[secret.Name] = true
+						imagePullSecrets = append(imagePullSecrets, secret)
+					}
 				}
 			}
 		}
 	}
-	return &imagePullSecrets
+	return imagePullSecrets
 }
 
-func setSecrets(apiContext *types.APIContext, data map[string]interface{}, namespaceID string, create bool) error {
-	imagePullSecrets := getSecrets(apiContext, data, namespaceID)
-	if imagePullSecrets != nil {
-		if create {
-			values.PutValue(data, imagePullSecrets, "imagePullSecrets")
-		} else if _, ok := data["containers"]; ok {
-			if updated, err := imageUpdated(apiContext, data); err != nil {
-				return httperror.NewAPIError(httperror.ServerError, fmt.Sprintf("error accessing workload : %v", err))
-			} else if updated {
-				values.PutValue(data, imagePullSecrets, "imagePullSecrets")
-			}
-		}
+func setSecrets(apiContext *types.APIContext, data map[string]interface{}, namespaceID string) {
+	if _, ok := data["containers"]; ok {
+		values.PutValue(data, getSecrets(apiContext, data, namespaceID), "imagePullSecrets")
 	}
-	return nil
 }
 
 func setWorkloadSpecificDefaults(schemaID string, data map[string]interface{}) {
@@ -388,23 +385,4 @@ func getDomain(image string) string {
 		return "index.docker.io"
 	}
 	return domain
-}
-
-func imageUpdated(apiContext *types.APIContext, data map[string]interface{}) (bool, error) {
-	var workload projectclient.Workload
-	accessError := access.ByID(apiContext, &projectschema.Version, "workload", apiContext.ID, &workload)
-	if accessError != nil {
-		return false, httperror.NewAPIError(httperror.InvalidReference, "Error accessing workload")
-	}
-
-	containers, _ := values.GetSlice(data, "containers")
-	if len(containers) != len(workload.Containers) {
-		return true, nil
-	}
-	for i := range containers {
-		if workload.Containers[i].Image != convert.ToString(containers[i]["image"]) {
-			return true, nil
-		}
-	}
-	return false, nil
 }

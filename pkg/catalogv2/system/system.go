@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	jsonpatch "github.com/evanphx/json-patch"
 	"github.com/rancher/rancher/pkg/api/steve/catalog/types"
 	catalog "github.com/rancher/rancher/pkg/apis/catalog.cattle.io/v1"
 	v3 "github.com/rancher/rancher/pkg/apis/management.cattle.io/v3"
@@ -624,12 +623,12 @@ func desiredVersionAndValues(releases []*release.Release, minVersion, desiredVer
 		if r.Info.Status != releasecommon.StatusDeployed {
 			continue
 		}
-		if desiredValues == nil {
-			desiredValues = map[string]any{}
-		}
 		releaseConfig := r.Config
 		if releaseConfig == nil {
 			releaseConfig = map[string]any{}
+		}
+		if desiredValues == nil {
+			desiredValues = releaseConfig
 		}
 
 		desiredValuesJSON, err := json.Marshal(desiredValues)
@@ -642,13 +641,20 @@ func desiredVersionAndValues(releases []*release.Release, minVersion, desiredVer
 			return false, "", nil, err
 		}
 
-		patchedJSON, err := jsonpatch.MergePatch(actualValueJSON, desiredValuesJSON)
-		if err != nil {
+		// The desired values replace the release config rather than being merged onto it, so that values
+		// removed from the source (e.g. the rancher-config ConfigMap) are also removed from the release.
+		desiredValues = map[string]any{}
+		if err := json.Unmarshal(desiredValuesJSON, &desiredValues); err != nil {
 			return false, "", nil, err
 		}
+		// Tolerations are added by install itself when the desired values do not set them, so keep the
+		// deployed ones to avoid detecting a change, and upgrading, on every reconcile.
+		if t, ok := releaseConfig["tolerations"]; ok && desiredValues["tolerations"] == nil {
+			desiredValues["tolerations"] = t
+		}
 
-		desiredValues = map[string]any{}
-		if err := json.Unmarshal(patchedJSON, &desiredValues); err != nil {
+		patchedJSON, err := json.Marshal(desiredValues)
+		if err != nil {
 			return false, "", nil, err
 		}
 

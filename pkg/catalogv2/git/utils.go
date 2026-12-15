@@ -51,11 +51,11 @@ func IsBundled(dir string) bool {
 }
 
 // isGitSSH checks if the URL is in the SSH URL format using regular expressions.
-// [anything]@[anything]:[anything]
-// ssh://<user>@<mydomain.example>:<port>/<path>/<repository-name>
+// <user>@<mydomain.example>:<path>/<repository-name>
+// ssh://<user>@<mydomain.example>[:<port>]/<path>/<repository-name>
 func isGitSSH(gitURL string) bool {
-	pattern1 := `^[^:/]+@[^:]+:[a-zA-Z]+/[^/]+$`
-	pattern2 := `^ssh://[^@]+@[^:]+:\d+/.+$`
+	pattern1 := `^[^:/]+@[^:]+:[a-zA-Z0-9]+(/[^/]+)+$`
+	pattern2 := `^ssh://[^@]+@[^:/]+(:\d+)?/.+$`
 
 	// Check if the input matches either of the two patterns.
 	valid, err := regexp.MatchString(pattern1, gitURL)

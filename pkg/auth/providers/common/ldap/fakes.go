@@ -9,9 +9,10 @@ import (
 )
 
 type FakeLdapConn struct {
-	BindFunc             func(username, password string) error
-	SearchFunc           func(searchRequest *ldapv3.SearchRequest) (*ldapv3.SearchResult, error)
-	SearchWithPagingFunc func(searchRequest *ldapv3.SearchRequest, pagingSize uint32) (*ldapv3.SearchResult, error)
+	BindFunc                func(username, password string) error
+	UnauthenticatedBindFunc func(username string) error
+	SearchFunc              func(searchRequest *ldapv3.SearchRequest) (*ldapv3.SearchResult, error)
+	SearchWithPagingFunc    func(searchRequest *ldapv3.SearchRequest, pagingSize uint32) (*ldapv3.SearchResult, error)
 }
 
 func (m *FakeLdapConn) Start()                     { panic("unimplemented") }
@@ -29,7 +30,12 @@ func (m *FakeLdapConn) Bind(username, password string) error {
 	}
 	return nil
 }
-func (m *FakeLdapConn) UnauthenticatedBind(username string) error { panic("unimplemented") }
+func (m *FakeLdapConn) UnauthenticatedBind(username string) error {
+	if m.UnauthenticatedBindFunc != nil {
+		return m.UnauthenticatedBindFunc(username)
+	}
+	return nil
+}
 func (m *FakeLdapConn) NTLMUnauthenticatedBind(domain, username string) error {
 	panic("unimplemented")
 }

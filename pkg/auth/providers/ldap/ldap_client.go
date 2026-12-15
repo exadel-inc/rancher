@@ -26,7 +26,7 @@ func (p *ldapProvider) loginUser(lConn ldapv3.Client, credentials *v3.BasicLogin
 		return v3.Principal{}, nil, apierror.NewAPIError(validation.MissingRequired, "password not provided")
 	}
 
-	err := ldap.AuthenticateServiceAccountUser(config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+	err := bindServiceAccount(lConn, config)
 	if err != nil {
 		logrus.Errorf("loginUser: failed to authenticate service account: %s", err)
 		return v3.Principal{}, nil, err
@@ -80,7 +80,7 @@ func (p *ldapProvider) loginUser(lConn ldapv3.Client, credentials *v3.BasicLogin
 	}
 
 	if config.SearchUsingServiceAccount {
-		err = ldap.AuthenticateServiceAccountUser(config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+		err = bindServiceAccount(lConn, config)
 		if err != nil {
 			return v3.Principal{}, nil, apierror.WrapAPIError(err, validation.Unauthorized, "authentication failed")
 		}
@@ -311,8 +311,11 @@ func (p *ldapProvider) getPrincipal(distinguishedName string, scope string, conf
 	defer lConn.Close()
 	// Bind before query
 	// If service acc bind fails, and auth is on, return principal formed using DN
-	serviceAccountUsername := ldap.GetUserExternalID(config.ServiceAccountDistinguishedName, "")
-	err = lConn.Bind(serviceAccountUsername, config.ServiceAccountPassword)
+	if config.AnonymousBind {
+		err = lConn.UnauthenticatedBind("")
+	} else {
+		err = lConn.Bind(ldap.GetUserExternalID(config.ServiceAccountDistinguishedName, ""), config.ServiceAccountPassword)
+	}
 
 	if err != nil {
 		if ldapv3.IsErrorWithCode(err, ldapv3.LDAPResultInvalidCredentials) && config.Enabled {
@@ -475,8 +478,12 @@ func (p *ldapProvider) searchLdap(query string, scope string, config *v3.LdapCon
 	}
 
 	// Bind before query
-	serviceAccountUsername := ldap.GetUserExternalID(config.ServiceAccountDistinguishedName, "")
-	err := lConn.Bind(serviceAccountUsername, config.ServiceAccountPassword)
+	var err error
+	if config.AnonymousBind {
+		err = lConn.UnauthenticatedBind("")
+	} else {
+		err = lConn.Bind(ldap.GetUserExternalID(config.ServiceAccountDistinguishedName, ""), config.ServiceAccountPassword)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ldap: error binding service account: %w", err)
 	}
@@ -545,7 +552,7 @@ func (p *ldapProvider) RefetchGroupPrincipals(principalID string, secret string)
 	}
 	defer lConn.Close()
 
-	err = ldap.AuthenticateServiceAccountUser(config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+	err = bindServiceAccount(lConn, config)
 	if err != nil {
 		return nil, err
 	}
@@ -617,3 +624,13 @@ func (p *ldapProvider) RefetchGroupPrincipals(principalID string, secret string)
 
 func (p *ldapProvider) UsesUserSecrets() bool      { return false }
 func (p *ldapProvider) CanRefreshPrincipals() bool { return true }
+
+func bindServiceAccount(lConn ldapv3.Client, config *v3.LdapConfig) error {
+	if config.AnonymousBind {
+		if err := lConn.UnauthenticatedBind(""); err != nil {
+			return apierror.WrapAPIError(err, validation.ServerError, "server error during anonymous bind")
+		}
+		return nil
+	}
+	return ldap.AuthenticateServiceAccountUser(config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+}

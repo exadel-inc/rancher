@@ -395,6 +395,50 @@ func TestLDAPProviderLoginUser(t *testing.T) {
 		assert.Equal(t, v3.BasicLogin{Username: saDN, Password: saPassword}, boundCredentials[0])
 	})
 
+	t.Run("successful user login with anonymous bind", func(t *testing.T) {
+		t.Parallel()
+
+		var boundCredentials []v3.BasicLogin
+		anonymousBinds := 0
+
+		ldapConn := &ldapFakes.FakeLdapConn{
+			SearchFunc: func(searchRequest *ldapv3.SearchRequest) (*ldapv3.SearchResult, error) {
+				if searchRequest.BaseDN == "ou=users,dc=foo,dc=bar" {
+					return userSearchResult, nil
+				}
+				if searchRequest.BaseDN == userDN {
+					return userDetailsResult, nil
+				}
+				return &ldapv3.SearchResult{}, nil
+			},
+			BindFunc: func(username, password string) error {
+				boundCredentials = append(boundCredentials, v3.BasicLogin{Username: username, Password: password})
+				return nil
+			},
+			UnauthenticatedBindFunc: func(username string) error {
+				assert.Empty(t, username)
+				anonymousBinds++
+				return nil
+			},
+		}
+
+		config := config
+		config.AnonymousBind = true
+		config.ServiceAccountDistinguishedName = ""
+		config.ServiceAccountPassword = ""
+		config.SearchUsingServiceAccount = true
+
+		provider := provider
+
+		userPrincipal, _, err := provider.loginUser(ldapConn, &credentials, &config)
+		require.NoError(t, err)
+		assert.Equal(t, "openldap_user://cn=user,ou=users,dc=foo,dc=bar", userPrincipal.Name)
+
+		assert.NotZero(t, anonymousBinds)
+		require.Len(t, boundCredentials, 1)
+		assert.Equal(t, v3.BasicLogin{Username: userDN, Password: userPassword}, boundCredentials[0])
+	})
+
 	t.Run("missing password", func(t *testing.T) {
 		t.Parallel()
 

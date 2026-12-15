@@ -385,8 +385,7 @@ func (p *ldapProvider) samlSearchGetPrincipal(
 	}
 	defer lConn.Close()
 
-	err = ldap.AuthenticateServiceAccountUser(
-		config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+	err = bindServiceAccount(lConn, config)
 	if err != nil {
 		return nil, err
 	}
@@ -471,8 +470,7 @@ func (p *ldapProvider) getPrincipalByAttribute(
 	}
 	defer lConn.Close()
 
-	err = ldap.AuthenticateServiceAccountUser(
-		config.ServiceAccountPassword, config.ServiceAccountDistinguishedName, "", lConn)
+	err = bindServiceAccount(lConn, config)
 	if err != nil {
 		return nil, err
 	}

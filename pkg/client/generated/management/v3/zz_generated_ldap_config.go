@@ -9,6 +9,7 @@ const (
 	LdapConfigFieldAccessMode                      = "accessMode"
 	LdapConfigFieldAllowedPrincipalIDs             = "allowedPrincipalIds"
 	LdapConfigFieldAnnotations                     = "annotations"
+	LdapConfigFieldAnonymousBind                   = "anonymousBind"
 	LdapConfigFieldCertificate                     = "certificate"
 	LdapConfigFieldConnectionTimeout               = "connectionTimeout"
 	LdapConfigFieldCreated                         = "created"
@@ -58,6 +59,7 @@ type LdapConfig struct {
 	AccessMode                      string            `json:"accessMode,omitempty" yaml:"accessMode,omitempty"`
 	AllowedPrincipalIDs             []string          `json:"allowedPrincipalIds,omitempty" yaml:"allowedPrincipalIds,omitempty"`
 	Annotations                     map[string]string `json:"annotations,omitempty" yaml:"annotations,omitempty"`
+	AnonymousBind                   bool              `json:"anonymousBind,omitempty" yaml:"anonymousBind,omitempty"`
 	Certificate                     string            `json:"certificate,omitempty" yaml:"certificate,omitempty"`
 	ConnectionTimeout               int64             `json:"connectionTimeout,omitempty" yaml:"connectionTimeout,omitempty"`
 	Created                         string            `json:"created,omitempty" yaml:"created,omitempty"`

@@ -6,6 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/rancher/rancher/pkg/api/steve/proxy"
 	v1 "github.com/rancher/rancher/pkg/generated/norman/core/v1"
 	v3 "github.com/rancher/rancher/pkg/generated/norman/management.cattle.io/v3"
 	"github.com/rancher/rancher/pkg/settings"
@@ -131,8 +132,8 @@ func buildObservedLabelMaps(collectors []interface{}, targetLabel string, observ
 func removeMetricsForDeletedResource(observedMetrics map[string]map[interface{}][]map[string]string, observedResources map[string]bool) int {
 	removedCount := 0
 	for m, collectors := range observedMetrics {
-		// resource still exists
-		if _, ok := observedResources[m]; ok {
+		// resource still exists; steve tunnel sessions are keyed as proxy.Prefix + cluster name
+		if observedResources[m] || observedResources[strings.TrimPrefix(m, proxy.Prefix)] {
 			continue
 		}
 		logrus.Infof("[metrics-garbage-collector] remove metrics related to %s", m)

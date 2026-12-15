@@ -59,6 +59,11 @@ func (p *Store) Create(apiContext *types.APIContext, schema *types.Schema, data 
 }
 
 func formatData(schema *types.Schema, data map[string]interface{}) {
+	// An ExternalName service is a DNS CNAME; kube-proxy ignores its ports, so don't store any.
+	if data["kind"] == "ExternalName" {
+		delete(data, "ports")
+		return
+	}
 	var ports []interface{}
 	if schema.ID == "service" {
 		ports = convert.ToInterfaceSlice(data["ports"])

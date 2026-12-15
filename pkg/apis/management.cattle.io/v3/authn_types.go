@@ -589,8 +589,9 @@ type LdapFields struct {
 	TLS                             bool     `json:"tls,omitempty"                             norman:"default=false,notnullable,required"`
 	StartTLS                        bool     `json:"starttls,omitempty"                        norman:"default=false"`
 	Certificate                     string   `json:"certificate,omitempty"`
-	ServiceAccountDistinguishedName string   `json:"serviceAccountDistinguishedName,omitempty" norman:"required"`
-	ServiceAccountPassword          string   `json:"serviceAccountPassword,omitempty"          norman:"type=password,required"`
+	AnonymousBind                   bool     `json:"anonymousBind,omitempty"`
+	ServiceAccountDistinguishedName string   `json:"serviceAccountDistinguishedName,omitempty"`
+	ServiceAccountPassword          string   `json:"serviceAccountPassword,omitempty"          norman:"type=password"`
 	UserDisabledBitMask             int64    `json:"userDisabledBitMask,omitempty"`
 	UserSearchBase                  string   `json:"userSearchBase,omitempty"                  norman:"notnullable,required"`
 	UserSearchAttribute             string   `json:"userSearchAttribute,omitempty"             norman:"default=uid|sn|givenName,notnullable,required"`

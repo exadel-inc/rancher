@@ -2,6 +2,7 @@ package client
 
 const (
 	LdapFieldsType                                 = "ldapFields"
+	LdapFieldsFieldAnonymousBind                   = "anonymousBind"
 	LdapFieldsFieldCertificate                     = "certificate"
 	LdapFieldsFieldConnectionTimeout               = "connectionTimeout"
 	LdapFieldsFieldGroupDNAttribute                = "groupDNAttribute"
@@ -35,6 +36,7 @@ const (
 )
 
 type LdapFields struct {
+	AnonymousBind                   bool     `json:"anonymousBind,omitempty" yaml:"anonymousBind,omitempty"`
 	Certificate                     string   `json:"certificate,omitempty" yaml:"certificate,omitempty"`
 	ConnectionTimeout               int64    `json:"connectionTimeout,omitempty" yaml:"connectionTimeout,omitempty"`
 	GroupDNAttribute                string   `json:"groupDNAttribute,omitempty" yaml:"groupDNAttribute,omitempty"`

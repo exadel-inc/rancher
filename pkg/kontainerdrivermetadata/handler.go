@@ -34,8 +34,9 @@ func (m *MetadataController) sync(_ string, setting *v3.Setting) (*v3.Setting, e
 		return nil, err
 	}
 	// Enqueue to update settings if data changes on next reload by the interval managed by channelserver's DynamicInterval
-	_, interval := channelserver.GetURLAndInterval()
-	m.Settings.EnqueueAfter(settings.RkeMetadataConfig.Name, interval)
+	if _, interval := channelserver.GetURLAndInterval(); interval > 0 {
+		m.Settings.EnqueueAfter(settings.RkeMetadataConfig.Name, interval)
+	}
 	return setting, nil
 }
 

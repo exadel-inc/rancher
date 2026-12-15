@@ -25,6 +25,8 @@ var (
 	configsInit sync.Once
 )
 
+// GetURLAndInterval returns the KDM URL and refresh interval. An interval of 0 means
+// periodic refresh is disabled via refresh-interval-minutes=0.
 func GetURLAndInterval() (string, time.Duration) {
 	val := map[string]interface{}{}
 	if err := json.Unmarshal([]byte(settings.RkeMetadataConfig.Get()), &val); err != nil {
@@ -32,8 +34,8 @@ func GetURLAndInterval() (string, time.Duration) {
 		return "", 0
 	}
 	url := data.Object(val).String("url")
-	minutes, _ := strconv.Atoi(data.Object(val).String("refresh-interval-minutes"))
-	if minutes <= 0 {
+	minutes, err := strconv.Atoi(data.Object(val).String("refresh-interval-minutes"))
+	if err != nil || minutes < 0 {
 		minutes = 1440
 	}
 

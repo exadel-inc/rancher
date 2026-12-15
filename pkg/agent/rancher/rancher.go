@@ -148,6 +148,9 @@ func setupSteveAggregation(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The server URL may be configured with a trailing slash; "//v3/connect" gets redirected by some proxies,
+	// and the redirect is not followed, so registration never completes.
+	url = strings.TrimRight(url, "/")
 
 	data := map[string][]byte{
 		"CATTLE_SERVER":      []byte(url),

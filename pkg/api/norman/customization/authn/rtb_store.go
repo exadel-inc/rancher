@@ -73,5 +73,20 @@ func (s *Store) Create(apiContext *types.APIContext, schema *types.Schema, data 
 		}
 	}
 
+	// LDAP/AD match DNs case-insensitively, but the group names Rancher puts on authenticated
+	// requests use the case the directory returns, so store the group principal in that case.
+	if principalID, ok := data[client.ClusterRoleTemplateBindingFieldGroupPrincipalID].(string); ok && principalID != "" && !strings.HasPrefix(principalID, "local://") {
+		token, err := s.authToken.TokenFromRequest(apiContext.Request)
+		if err != nil {
+			return nil, err
+		}
+		princ, err := providers.GetPrincipal(principalID, token)
+		if err != nil {
+			logrus.Debugf("unable to look up group principal %s: %v", principalID, err)
+		} else if princ.Name != principalID && strings.EqualFold(princ.Name, principalID) {
+			data[client.ClusterRoleTemplateBindingFieldGroupPrincipalID] = princ.Name
+		}
+	}
+
 	return s.Store.Create(apiContext, schema, data)
 }

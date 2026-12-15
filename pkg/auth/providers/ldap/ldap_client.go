@@ -368,6 +368,12 @@ func (p *ldapProvider) getPrincipal(distinguishedName string, scope string, conf
 		return nil, fmt.Errorf("permission denied")
 	}
 
+	// The directory compares DNs case-insensitively but returns them in their stored case;
+	// use that so the principal ID matches the one users get at login.
+	if entry.DN != "" {
+		distinguishedName = entry.DN
+	}
+
 	principal, err := ldap.AttributesToPrincipal(entryAttributes, distinguishedName, scope, p.providerName, config.UserObjectClass, config.UserNameAttribute, config.UserLoginAttribute, config.GroupObjectClass, config.GroupNameAttribute, "")
 	if err != nil {
 		return nil, err

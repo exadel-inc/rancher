@@ -220,7 +220,7 @@ func (m *Lifecycle) download(obj *v32.NodeDriver) (*v32.NodeDriver, error) {
 		},
 	}
 	dynamicSchema.Labels = map[string]string{}
-	dynamicSchema.Labels[driverNameLabel] = obj.Spec.DisplayName
+	dynamicSchema.Labels[driverNameLabel] = obj.Name
 
 	_, err = m.schemaClient.Create(dynamicSchema)
 	if err != nil {
@@ -232,6 +232,11 @@ func (m *Lifecycle) download(obj *v32.NodeDriver) (*v32.NodeDriver, error) {
 			return obj, err
 		}
 		ds.Spec.ResourceFields = resourceFields
+		if ds.Labels == nil {
+			ds.Labels = map[string]string{}
+		}
+		// Relabel schemas created when the label held the display name, which is not unique.
+		ds.Labels[driverNameLabel] = obj.Name
 
 		_, err = m.schemaClient.Update(ds)
 		if err != nil {
@@ -369,7 +374,7 @@ func (m *Lifecycle) Updated(obj *v32.NodeDriver) (runtime.Object, error) {
 
 func (m *Lifecycle) Remove(obj *v32.NodeDriver) (runtime.Object, error) {
 	schemas, err := m.schemaClient.List(metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("%s=%s", driverNameLabel, obj.Spec.DisplayName),
+		LabelSelector: fmt.Sprintf("%s=%s", driverNameLabel, obj.Name),
 	})
 	if err != nil {
 		return obj, err

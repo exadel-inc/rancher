@@ -138,8 +138,13 @@ func ListenAndServe(ctx context.Context, restConfig *rest.Config, handler http.H
 	if clusterIP != "" {
 		hostIPs = append(hostIPs, clusterIP)
 	}
+	internalTLSConfig, err := baseTLSConfig(settings.TLSMinVersion.Get(), settings.TLSCiphers.Get())
+	if err != nil {
+		return err
+	}
 	if len(hostIPs) > 0 {
 		serverOptions.TLSListenerConfig = dynamiclistener.Config{
+			TLSConfig:      internalTLSConfig,
 			SANs:           hostIPs,
 			MaxSANs:        30,
 			FilterCN:       newRancherPodIPFilter(ctx, core.Core().V1().Pod(), "rancher-podip-tls-internal-filter"),

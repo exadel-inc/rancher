@@ -60,6 +60,10 @@ func (v *validator) validator(request *types.APIContext, schema *types.Schema, d
 	groupID, _ := data["groupId"].(string)
 	groupPrincipalID, _ := data["groupPrincipalId"].(string)
 
+	if userID != "" && userPrincipalID != "" {
+		return httperror.NewAPIError(httperror.InvalidBodyContent, "must specify only one of [userId] or [userPrincipalId]")
+	}
+
 	hasUserTarget := userID != "" || userPrincipalID != ""
 	hasGroupTarget := groupID != "" || groupPrincipalID != ""
 

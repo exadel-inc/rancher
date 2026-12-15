@@ -245,3 +245,18 @@ func TestIdentifyGRBs(t *testing.T) {
 		})
 	}
 }
+
+func TestIdentifyGRBsMultipleWorkunits(t *testing.T) {
+	t.Parallel()
+
+	workunitList := []migrateUserWorkUnit{
+		{duplicateUsers: []*v3.User{{ObjectMeta: metav1.ObjectMeta{Name: "duplicate-a"}}}},
+		{duplicateUsers: []*v3.User{{ObjectMeta: metav1.ObjectMeta{Name: "duplicate-b"}}}},
+	}
+	grbList := v3.GlobalRoleBindingList{Items: []v3.GlobalRoleBinding{{UserName: "duplicate-b"}}}
+
+	identifyGRBs(&workunitList, &grbList)
+
+	assert.Empty(t, workunitList[0].duplicateLocalGRBs, "GRB must not be attached to an unrelated workunit")
+	assert.Len(t, workunitList[1].duplicateLocalGRBs, 1, "GRB must be attached to the workunit owning the duplicate user")
+}

@@ -37,7 +37,7 @@ func TestKeycloakOIDCProvider_SearchPrincipals(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "keycloakoidc_user://9f3f3bab-1c7f-4f1e-970c-6bd2db77684b",
 			},
-			DisplayName:   "Testing",
+			DisplayName:   "Testing User",
 			LoginName:     "testing",
 			PrincipalType: UserType,
 			Provider:      ProviderName,

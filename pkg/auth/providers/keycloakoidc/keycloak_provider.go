@@ -135,7 +135,7 @@ func (k *keyCloakOIDCProvider) TransformToAuthProvider(authConfig map[string]any
 }
 
 func (k *keyCloakOIDCProvider) toPrincipal(configName, principalType string, acct account, token accessor.TokenAccessor) apiv3.Principal {
-	displayName := acct.Name
+	displayName := strings.TrimSpace(acct.Name + " " + acct.LastName)
 	if displayName == "" {
 		displayName = acct.Username
 	}

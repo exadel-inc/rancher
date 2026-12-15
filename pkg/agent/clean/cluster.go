@@ -27,6 +27,7 @@ import (
 	"github.com/rancher/rancher/pkg/cluster"
 	"github.com/rancher/rancher/pkg/controllers/management/usercontrollers"
 	"github.com/rancher/rancher/pkg/controllers/managementagent/nslabels"
+	"github.com/rancher/rancher/pkg/impersonation"
 	"github.com/rancher/rancher/pkg/monitoring"
 	"github.com/rancher/rancher/pkg/namespace"
 	"github.com/sirupsen/logrus"
@@ -203,6 +204,12 @@ var listOptions = metav1.ListOptions{
 	LabelSelector: "cattle.io/creator=norman",
 }
 
+// clusterScopedListOptions selects the clusterRoles and clusterRoleBindings Rancher creates in a downstream cluster.
+var clusterScopedListOptions = []metav1.ListOptions{
+	listOptions,
+	{LabelSelector: impersonation.ImpersonationLabel + "=true"},
+}
+
 func cleanupNamespaces(client *kubernetes.Clientset) []error {
 	logrus.Info("Starting cleanup of namespaces")
 	namespaces, err := client.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
@@ -278,19 +285,21 @@ func cleanupNamespaces(client *kubernetes.Clientset) []error {
 
 func cleanupClusterRoleBindings(client *kubernetes.Clientset) []error {
 	logrus.Info("Starting cleanup of clusterRoleBindings")
-	crbs, err := client.RbacV1().ClusterRoleBindings().List(context.TODO(), listOptions)
-	if err != nil {
-		return []error{err}
-	}
-
 	var errs []error
+	for _, opts := range clusterScopedListOptions {
+		crbs, err := client.RbacV1().ClusterRoleBindings().List(context.TODO(), opts)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 
-	for _, crb := range crbs.Items {
-		logrus.Infof("Deleting clusterRoleBinding: %v", crb.Name)
-		if !dryRun {
-			err = client.RbacV1().ClusterRoleBindings().Delete(context.TODO(), crb.Name, metav1.DeleteOptions{})
-			if err != nil {
-				errs = append(errs, err)
+		for _, crb := range crbs.Items {
+			logrus.Infof("Deleting clusterRoleBinding: %v", crb.Name)
+			if !dryRun {
+				err = client.RbacV1().ClusterRoleBindings().Delete(context.TODO(), crb.Name, metav1.DeleteOptions{})
+				if err != nil && !apierror.IsNotFound(err) {
+					errs = append(errs, err)
+				}
 			}
 		}
 	}
@@ -320,19 +329,21 @@ func cleanupRoleBindings(client *kubernetes.Clientset) []error {
 
 func cleanupClusterRoles(client *kubernetes.Clientset) []error {
 	logrus.Info("Starting cleanup of clusterRoles")
-	crs, err := client.RbacV1().ClusterRoles().List(context.TODO(), listOptions)
-	if err != nil {
-		return []error{err}
-	}
-
 	var errs []error
+	for _, opts := range clusterScopedListOptions {
+		crs, err := client.RbacV1().ClusterRoles().List(context.TODO(), opts)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 
-	for _, cr := range crs.Items {
-		logrus.Infof("Deleting clusterRole: %v", cr.Name)
-		if !dryRun {
-			err = client.RbacV1().ClusterRoles().Delete(context.TODO(), cr.Name, metav1.DeleteOptions{})
-			if err != nil {
-				errs = append(errs, err)
+		for _, cr := range crs.Items {
+			logrus.Infof("Deleting clusterRole: %v", cr.Name)
+			if !dryRun {
+				err = client.RbacV1().ClusterRoles().Delete(context.TODO(), cr.Name, metav1.DeleteOptions{})
+				if err != nil && !apierror.IsNotFound(err) {
+					errs = append(errs, err)
+				}
 			}
 		}
 	}

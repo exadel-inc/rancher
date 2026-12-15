@@ -667,7 +667,7 @@ func (s *Store) Create(
 					fqdnName := clusterName + "-fqdn"
 					data.Clusters = append(data.Clusters, kconfig.Cluster{
 						Name:   fqdnName,
-						Server: "https://" + authEndpoint.FQDN,
+						Server: kconfig.FQDNServer(authEndpoint.FQDN),
 						Cert:   kconfig.FormatCertString(base64.StdEncoding.EncodeToString([]byte(authEndpoint.CACerts))),
 					})
 					data.Contexts = append(data.Contexts, kconfig.Context{

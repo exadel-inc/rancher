@@ -268,3 +268,11 @@ func TestGenerate(t *testing.T) {
 		})
 	}
 }
+
+func TestFQDNServer(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "https://ace.example.com:6443", FQDNServer("ace.example.com"))
+	assert.Equal(t, "https://ace.example.com:443", FQDNServer("ace.example.com:443"))
+	assert.Equal(t, "https://10.0.0.1:8443", FQDNServer("10.0.0.1:8443"))
+}

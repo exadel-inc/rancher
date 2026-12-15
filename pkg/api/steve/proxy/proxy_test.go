@@ -15,11 +15,16 @@ import (
 	"testing"
 
 	"github.com/rancher/rancher/pkg/api/steve/proxy"
+	apimgmtv3 "github.com/rancher/rancher/pkg/apis/management.cattle.io/v3"
 	"github.com/rancher/rancher/pkg/features"
 	managementv3 "github.com/rancher/rancher/pkg/generated/norman/management.cattle.io/v3"
 	"github.com/rancher/remotedialer"
+	"github.com/rancher/wrangler/v3/pkg/generic/fake"
 	"github.com/stretchr/testify/assert"
+	"go.uber.org/mock/gomock"
 	authv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8sUser "k8s.io/apiserver/pkg/authentication/user"
 	k8sRequest "k8s.io/apiserver/pkg/endpoints/request"
@@ -313,7 +318,7 @@ func TestClusterAPIRootIsProxied(t *testing.T) {
 			assert.NoError(t, err, "error when creating rest client")
 			sarWrapper := Authv1ClientInterface{Client: client}
 
-			proxyMiddleware, err := proxy.NewProxyMiddleware(&sarWrapper, defaultDialer, nil, true, &localHandler)
+			proxyMiddleware, err := proxy.NewProxyMiddleware(&sarWrapper, defaultDialer, newClusterCache(t, testClusterID), true, &localHandler)
 			assert.NoError(t, err, "unable to construct proxy middleware")
 
 			testHandler := proxyMiddleware(&responder)
@@ -327,6 +332,50 @@ func TestClusterAPIRootIsProxied(t *testing.T) {
 			assert.Contains(t, recorder.Body.String(), "unable to construct dialer")
 		})
 	}
+}
+
+func TestUnknownClusterReturnsNotFound(t *testing.T) {
+	t.Parallel()
+	const defaultToken = "01020305081321345589"
+	const testUserUsername = "test-user"
+	const testClusterID = "c-deleted"
+
+	reviewer := testReviewer{}
+	reviewer.AddPermissionForUser(testUserUsername, "get", "", testClusterID, schema.GroupVersionResource{
+		Group:    managementv3.GroupName,
+		Version:  managementv3.Version,
+		Resource: "clusters",
+	})
+	server, err := NewSARServer(&reviewer, "/webhook")
+	assert.NoError(t, err, "error when creating sar server")
+	client, err := RestClientForURL(server.URL, defaultToken)
+	assert.NoError(t, err, "error when creating rest client")
+	sarWrapper := Authv1ClientInterface{Client: client}
+
+	proxyMiddleware, err := proxy.NewProxyMiddleware(&sarWrapper, defaultDialer, newClusterCache(t), true, &DefaultHandler{})
+	assert.NoError(t, err, "unable to construct proxy middleware")
+
+	testHandler := proxyMiddleware(&DefaultHandler{ResponseCode: http.StatusOK})
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest("get", "/k8s/clusters/"+testClusterID+"/v1", bytes.NewReader([]byte{}))
+	request = addUserToRequest(testUserUsername, request)
+	testHandler.ServeHTTP(recorder, request)
+
+	assert.Equal(t, http.StatusNotFound, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), "not found")
+}
+
+func newClusterCache(t *testing.T, existing ...string) *fake.MockNonNamespacedCacheInterface[*apimgmtv3.Cluster] {
+	cache := fake.NewMockNonNamespacedCacheInterface[*apimgmtv3.Cluster](gomock.NewController(t))
+	cache.EXPECT().Get(gomock.Any()).DoAndReturn(func(name string) (*apimgmtv3.Cluster, error) {
+		for _, id := range existing {
+			if id == name {
+				return &apimgmtv3.Cluster{ObjectMeta: metav1.ObjectMeta{Name: name}}, nil
+			}
+		}
+		return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "clusters"}, name)
+	}).AnyTimes()
+	return cache
 }
 
 func addUserToRequest(username string, request *http.Request) *http.Request {
@@ -563,7 +612,7 @@ func TestPodShellFeatureFlag(t *testing.T) {
 			assert.NoError(t, err, "error when creating rest client")
 			sarWrapper := Authv1ClientInterface{Client: client}
 
-			proxyMiddleware, err := proxy.NewProxyMiddleware(&sarWrapper, defaultDialer, nil, true, &localHandler)
+			proxyMiddleware, err := proxy.NewProxyMiddleware(&sarWrapper, defaultDialer, newClusterCache(t, testClusterID), true, &localHandler)
 			assert.NoError(t, err, "unable to construct proxy middleware")
 
 			// construct the middleware with our default handler

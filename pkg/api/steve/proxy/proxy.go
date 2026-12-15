@@ -20,6 +20,7 @@ import (
 	"github.com/rancher/steve/pkg/proxy"
 	"github.com/sirupsen/logrus"
 	authzv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
@@ -32,6 +33,7 @@ import (
 type Handler struct {
 	authorizer         authorizer.Authorizer
 	dialerFactory      ClusterDialerFactory
+	clusters           v3.ClusterCache
 	requestInfoFactory request.RequestInfoFactory
 }
 
@@ -149,6 +151,7 @@ func NewProxyHandler(authorizer authorizer.Authorizer,
 	return &Handler{
 		authorizer:         authorizer,
 		dialerFactory:      dialerFactory,
+		clusters:           clusters,
 		requestInfoFactory: request.RequestInfoFactory{APIPrefixes: sets.NewString("apis", "api"), GrouplessAPIPrefixes: sets.NewString("api")},
 	}
 }
@@ -186,6 +189,16 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		rw.WriteHeader(http.StatusForbidden)
 		rw.Write([]byte("pod-shell feature is disabled"))
+		return
+	}
+
+	if _, err := h.clusters.Get(clusterID); err != nil {
+		if apierrors.IsNotFound(err) {
+			rw.WriteHeader(http.StatusNotFound)
+		} else {
+			rw.WriteHeader(http.StatusInternalServerError)
+		}
+		rw.Write([]byte(err.Error()))
 		return
 	}
 

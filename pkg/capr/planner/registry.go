@@ -2,7 +2,6 @@ package planner
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/rancher/rancher/pkg/settings"
 	"github.com/sirupsen/logrus"
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
 )
 
 // renderRegistries accepts an RKEControlPlane and generates the data needed to set up registries.
@@ -169,7 +169,7 @@ func (p *Planner) renderRegistries(controlPlane *rkev1.RKEControlPlane) (registr
 		}
 	}
 
-	data.registriesFileRaw, err = json.Marshal(map[string]interface{}{
+	data.registriesFileRaw, err = yaml.Marshal(map[string]interface{}{
 		"mirrors": registryMirrors,
 		"configs": configs,
 	})

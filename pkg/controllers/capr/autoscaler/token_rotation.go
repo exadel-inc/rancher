@@ -96,13 +96,38 @@ func (h *autoscalerHandler) findAutoscalerTokens() ([]v3.Token, error) {
 // cluster-autoscaler helm chart is redeployed with the updated kubeconfig.
 // Returns an error if any step in the renewal process fails.
 func (h *autoscalerHandler) renewToken(token *v3.Token) error {
+	clusterName := token.Labels[capi.ClusterNameLabel]
+
+	// Resolve the capi cluster before touching the token so a failed lookup leaves the old token working.
+	// Rancher-provisioned capi clusters do not carry the cluster-name label, so match on name (and owner UID when present).
+	allClusters, err := h.capiClusterCache.List("", labels.Everything())
+	if err != nil {
+		logrus.Errorf("[autoscaler] Failed to list clusters for token %s: %v", token.Name, err)
+		return fmt.Errorf("failed to list clusters for token %s: %v", token.Name, err)
+	}
+
+	var clusters []*capi.Cluster
+	for _, c := range allClusters {
+		if c.Name == clusterName && ownedBy(token.OwnerReferences, c) {
+			clusters = append(clusters, c)
+		}
+	}
+
+	if len(clusters) == 0 {
+		logrus.Errorf("[autoscaler] No cluster found for token %s with name %s", token.Name, clusterName)
+		return fmt.Errorf("no cluster found for token %s with name %s", token.Name, clusterName)
+	} else if len(clusters) > 1 {
+		logrus.Errorf("[autoscaler] Multiple clusters found for token %s with name %s: %d clusters found", token.Name, clusterName, len(clusters))
+		return fmt.Errorf("multiple clusters found for token %s with name %s: %d clusters found", token.Name, clusterName, len(clusters))
+	}
+
 	// Delete the old token
-	err := h.tokenClient.Delete(token.Name, &metav1.DeleteOptions{})
+	err = h.tokenClient.Delete(token.Name, &metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("failed to delete old token %s: %w", token.Name, err)
 	}
 
-	newToken, err := generateToken(token.UserID, token.Labels[capi.ClusterNameLabel], token.OwnerReferences)
+	newToken, err := generateToken(token.UserID, clusterName, token.OwnerReferences)
 	if err != nil {
 		return err
 	}
@@ -110,26 +135,6 @@ func (h *autoscalerHandler) renewToken(token *v3.Token) error {
 	newToken, err = h.tokenClient.Create(newToken)
 	if err != nil {
 		return fmt.Errorf("failed to create renewed token: %w", err)
-	}
-
-	// Update the kubeconfig secret with the new token
-	clusterName := token.Labels[capi.ClusterNameLabel]
-
-	// Find the capi cluster to update the secret
-	// Since clusters are cluster-scoped, we use "" as namespace and filter by label selector
-	clusters, err := h.capiClusterCache.List("", labels.SelectorFromSet(labels.Set{
-		capi.ClusterNameLabel: clusterName,
-	}))
-
-	if err != nil {
-		logrus.Errorf("[autoscaler] Failed to list clusters for token %s: %v", newToken.Name, err)
-		return fmt.Errorf("failed to list clusters for token %s: %v", newToken.Name, err)
-	} else if len(clusters) == 0 {
-		logrus.Errorf("[autoscaler] No cluster found for token %s with name %s", newToken.Name, clusterName)
-		return fmt.Errorf("no cluster found for token %s with name %s", newToken.Name, clusterName)
-	} else if len(clusters) > 1 {
-		logrus.Errorf("[autoscaler] Multiple clusters found for token %s with name %s: %d clusters found", newToken.Name, clusterName, len(clusters))
-		return fmt.Errorf("multiple clusters found for token %s with name %s: %d clusters found", newToken.Name, clusterName, len(clusters))
 	}
 
 	// Use the single matching capiCluster to update the secret
@@ -148,6 +153,19 @@ func (h *autoscalerHandler) renewToken(token *v3.Token) error {
 
 	logrus.Infof("[autoscaler] Successfully renewed token %s and updated associated kubeconfig secret", newToken.Name)
 	return nil
+}
+
+// ownedBy reports whether cluster matches the UID of any owner reference; with no owner references every cluster matches.
+func ownedBy(owners []metav1.OwnerReference, cluster *capi.Cluster) bool {
+	if len(owners) == 0 {
+		return true
+	}
+	for _, o := range owners {
+		if o.UID == cluster.UID {
+			return true
+		}
+	}
+	return false
 }
 
 // updateKubeConfigSecretWithToken updates an existing kubeconfig secret with a new token.

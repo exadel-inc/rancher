@@ -6,14 +6,12 @@ import (
 
 	fleet "github.com/rancher/fleet/pkg/apis/fleet.cattle.io/v1alpha1"
 	v3 "github.com/rancher/rancher/pkg/apis/management.cattle.io/v3"
-	provv1 "github.com/rancher/rancher/pkg/apis/provisioning.cattle.io/v1"
 	"github.com/rancher/rancher/pkg/auth/providers/common"
 	"github.com/rancher/rancher/pkg/auth/tokens"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	capi "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
@@ -179,16 +177,54 @@ func (s *autoscalerSuite) TestRenewToken_HappyPath_SuccessfulTokenRenewal() {
 	s.NoError(err, "Expected no error when renewing token successfully")
 }
 
+func (s *autoscalerSuite) TestRenewToken_MatchesUnlabeledClusterByOwnerUID() {
+	testToken := &v3.Token{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "test-token",
+			Labels:          map[string]string{capi.ClusterNameLabel: "test-cluster"},
+			OwnerReferences: []metav1.OwnerReference{{Name: "test-cluster", UID: "uid-2"}},
+		},
+		UserID: "user-123",
+	}
+
+	// capi clusters created by rancher provisioning carry no cluster-name label
+	clusters := []*capi.Cluster{
+		{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "ns1", UID: "uid-1"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "ns2", UID: "uid-2"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "other-cluster", Namespace: "ns2", UID: "uid-3"}},
+	}
+
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return(clusters, nil)
+	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
+	s.tokenClient.EXPECT().Create(gomock.Any()).DoAndReturn(func(token *v3.Token) (*v3.Token, error) {
+		return token, nil
+	})
+	s.secretCache.EXPECT().Get("ns2", gomock.Any()).Return(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "kubeconfig-secret", Namespace: "ns2"},
+		Data:       map[string][]byte{"value": []byte("test-kubeconfig")},
+	}, nil)
+	s.secretClient.EXPECT().Update(gomock.Any()).DoAndReturn(func(secret *corev1.Secret) (*corev1.Secret, error) {
+		return secret, nil
+	})
+	s.expectManageHelmOpSecrets("test-cluster", "ns2")
+	s.helmOpCache.EXPECT().Get("ns2", gomock.Any()).Return(nil, errors.NewNotFound(corev1.Resource("helmops"), ""))
+	s.helmOp.EXPECT().Create(gomock.Any()).Return(&fleet.HelmOp{}, nil)
+
+	s.NoError(s.h.renewToken(testToken))
+}
+
 func (s *autoscalerSuite) TestRenewToken_Error_FailedToDeleteOldToken() {
 	// Create test token
 	testToken := &v3.Token{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "test-token",
+			Name:   "test-token",
+			Labels: map[string]string{capi.ClusterNameLabel: "test-cluster"},
 		},
 	}
 
 	// Mock token client to return error on delete
 	expectedError := fmt.Errorf("failed to delete token: not found")
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "default"}}}, nil)
 	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(expectedError)
 
 	// Call the method
@@ -204,12 +240,14 @@ func (s *autoscalerSuite) TestRenewToken_Error_FailedToGenerateNewToken() {
 	// Create test token
 	testToken := &v3.Token{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "test-token",
+			Name:   "test-token",
+			Labels: map[string]string{capi.ClusterNameLabel: "test-cluster"},
 		},
 		UserID: "user-123",
 	}
 
 	// Mock token client to succeed on delete but fail on create
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "default"}}}, nil)
 	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
 	s.tokenClient.EXPECT().Create(gomock.Any()).Return(nil, fmt.Errorf("failed to generate token"))
 
@@ -225,12 +263,14 @@ func (s *autoscalerSuite) TestRenewToken_Error_FailedToCreateNewToken() {
 	// Create test token
 	testToken := &v3.Token{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "test-token",
+			Name:   "test-token",
+			Labels: map[string]string{capi.ClusterNameLabel: "test-cluster"},
 		},
 		UserID: "user-123",
 	}
 
 	// Mock token client to succeed on delete but fail on create
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "default"}}}, nil)
 	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
 	s.tokenClient.EXPECT().Create(gomock.Any()).Return(nil, fmt.Errorf("failed to create token"))
 
@@ -255,8 +295,6 @@ func (s *autoscalerSuite) TestRenewToken_Error_FailedToListClusters() {
 	}
 
 	// Mock expectations
-	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
-	s.tokenClient.EXPECT().Create(gomock.Any()).Return(&v3.Token{ObjectMeta: testToken.ObjectMeta}, nil)
 	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return(nil, fmt.Errorf("failed to list clusters"))
 
 	// Call the method
@@ -280,8 +318,6 @@ func (s *autoscalerSuite) TestRenewToken_Error_NoClusterFound() {
 	}
 
 	// Mock expectations
-	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
-	s.tokenClient.EXPECT().Create(gomock.Any()).Return(&v3.Token{ObjectMeta: testToken.ObjectMeta}, nil)
 	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{}, nil)
 
 	// Call the method
@@ -320,8 +356,6 @@ func (s *autoscalerSuite) TestRenewToken_Error_MultipleClustersFound() {
 	}
 
 	// Mock expectations
-	s.tokenClient.EXPECT().Delete("test-token", gomock.Any()).Return(nil)
-	s.tokenClient.EXPECT().Create(gomock.Any()).Return(&v3.Token{ObjectMeta: testToken.ObjectMeta}, nil)
 	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return(clusters, nil)
 
 	// Call the method
@@ -881,6 +915,12 @@ func (s *autoscalerSuite) TestCheckAndRenewTokens_MultipleTokensOnlyOneNotExpiri
 			Namespace: "default",
 		},
 	}
+	testCluster3 := &capi.Cluster{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "cluster-3",
+			Namespace: "default",
+		},
+	}
 	// Mock expectations for token renewal (for both expiring tokens)
 	s.tokenClient.EXPECT().Delete("expiring-token-1", gomock.Any()).Return(nil)
 	s.tokenClient.EXPECT().Create(gomock.Any()).DoAndReturn(func(token *v3.Token) (*v3.Token, error) {
@@ -894,7 +934,7 @@ func (s *autoscalerSuite) TestCheckAndRenewTokens_MultipleTokensOnlyOneNotExpiri
 		s.Equal("cluster-3", token.Labels[capi.ClusterNameLabel])
 		return token, nil
 	})
-	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{testCluster1}, nil).Times(2)
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{testCluster1, testCluster3}, nil).Times(2)
 	s.secretCache.EXPECT().Get("default", gomock.Any()).Return(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "kubeconfig-secret",
@@ -909,14 +949,8 @@ func (s *autoscalerSuite) TestCheckAndRenewTokens_MultipleTokensOnlyOneNotExpiri
 		secret.Data["token"] = []byte("new-token-value")
 		return secret, nil
 	}).Times(2)
-	s.clusterCache.EXPECT().Get("default", "cluster-1").Return(
-		&provv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster-1", Namespace: "default"}}, nil,
-	).Times(2)
-	notFound := errors.NewNotFound(schema.GroupResource{}, "")
-	s.secretClient.EXPECT().Delete("default", helmOpSecretName("cluster-1"), gomock.Any()).Return(notFound).Times(2)
-	s.secretClient.EXPECT().Delete("default", autoscalerClusterScopedImagePullSecretName("cluster-1"), gomock.Any()).Return(notFound).Times(2)
-	s.secretClient.EXPECT().Delete("fleet-default", autoscalerHelmSecretResourceName, gomock.Any()).Return(notFound).Times(2)
-	s.secretClient.EXPECT().Delete("fleet-default", autoscalerChartImagePullSecretName, gomock.Any()).Return(notFound).Times(2)
+	s.expectManageHelmOpSecrets("cluster-1", "default")
+	s.expectManageHelmOpSecrets("cluster-3", "default")
 	s.helmOpCache.EXPECT().Get("default", gomock.Any()).Return(nil, errors.NewNotFound(corev1.Resource("helmops"), "")).Times(2)
 	s.helmOp.EXPECT().Create(gomock.Any()).Return(&fleet.HelmOp{}, nil).Times(2)
 
@@ -948,6 +982,7 @@ func (s *autoscalerSuite) TestCheckAndRenewTokens_TokenRenewalFails() {
 
 	// Mock expectations for token renewal that fails
 	expectedError := fmt.Errorf("failed to delete old token")
+	s.capiClusterCache.EXPECT().List("", gomock.Any()).Return([]*capi.Cluster{{ObjectMeta: metav1.ObjectMeta{Name: "test-cluster", Namespace: "default"}}}, nil)
 	s.tokenClient.EXPECT().Delete("expiring-token", gomock.Any()).Return(expectedError)
 
 	// Call the method

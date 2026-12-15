@@ -402,7 +402,7 @@ func getSoapClient(ctx context.Context, cc *corev1.Secret) (*govmomi.Client, err
 	}
 
 	u.User = url.UserPassword(string(cc.Data[dataFields["username"]]), string(cc.Data[dataFields["password"]]))
-	return govmomi.NewClient(ctx, u, true)
+	return govmomi.NewClient(ctx, u, false)
 }
 
 func getContentLibraryManager(ctx context.Context, cc *corev1.Secret) (*library.Manager, error) {

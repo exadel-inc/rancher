@@ -12,6 +12,7 @@ import (
 	"github.com/rancher/norman/types/slice"
 	"github.com/rancher/rancher/pkg/api/norman/customization/setting"
 	"github.com/rancher/rancher/pkg/settings"
+	"golang.org/x/mod/semver"
 )
 
 type Store struct {
@@ -95,6 +96,11 @@ func validate(id, value string) error {
 	} else {
 		k8sCurrVersions = strings.Split(value, ",")
 		k8sVersion = settings.KubernetesVersion.Get()
+		for _, curr := range k8sCurrVersions {
+			if !semver.IsValid(curr) {
+				return httperror.NewAPIError(httperror.InvalidBodyContent, fmt.Sprintf("invalid k8s version %q in k8s-versions-current", curr))
+			}
+		}
 	}
 
 	for _, curr := range k8sCurrVersions {

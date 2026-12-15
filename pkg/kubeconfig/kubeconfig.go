@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 
@@ -109,6 +110,16 @@ func caCertString() string {
 	return FormatCertString(certData)
 }
 
+// FQDNServer returns the server URL for an authorized cluster endpoint FQDN.
+// The FQDN points directly at the kube-apiserver (or a load balancer in front of it),
+// which listens on 6443 rather than the HTTPS default, so that port is used unless one is given.
+func FQDNServer(fqdn string) string {
+	if _, _, err := net.SplitHostPort(fqdn); err == nil {
+		return "https://" + fqdn
+	}
+	return "https://" + net.JoinHostPort(fqdn, "6443")
+}
+
 func getDefaultNode(clusterName, clusterID, host string) kubeNode {
 	return kubeNode{
 		Server:      fmt.Sprintf("https://%s/k8s/clusters/%s", host, clusterID),
@@ -152,7 +163,7 @@ func ForClusterTokenBased(cluster *clientv3.Cluster, nodes []*normanv3.Node, clu
 		fqdnCACerts := base64.StdEncoding.EncodeToString([]byte(cluster.LocalClusterAuthEndpoint.CACerts))
 		clusterNode := kubeNode{
 			ClusterName: clusterName + "-fqdn",
-			Server:      "https://" + cluster.LocalClusterAuthEndpoint.FQDN,
+			Server:      FQDNServer(cluster.LocalClusterAuthEndpoint.FQDN),
 			Cert:        FormatCertString(fqdnCACerts),
 			User:        clusterName,
 		}

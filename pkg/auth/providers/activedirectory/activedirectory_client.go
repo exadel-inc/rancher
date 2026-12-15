@@ -438,6 +438,12 @@ func (p *adProvider) getPrincipal(externalID string, scope string, config *v3.Ac
 		return nil, fmt.Errorf("permission denied")
 	}
 
+	// The directory compares DNs case-insensitively but returns them in their stored case;
+	// use that so the principal ID matches the one users get at login.
+	if entry.DN != "" {
+		externalID = entry.DN
+	}
+
 	principal, err := ldap.AttributesToPrincipal(entryAttributes, externalID, scope, ProviderName, config.UserObjectClass, config.UserNameAttribute, config.UserLoginAttribute, config.GroupObjectClass, config.GroupNameAttribute, "")
 	if err != nil {
 		return nil, err

@@ -232,7 +232,7 @@ func TestIsInstalled(t *testing.T) {
 			expectedErr:       true,
 		},
 		{
-			name:          "values are merged",
+			name:          "values replace the deployed ones",
 			latestVersion: "1.3.0",
 			minVersion:    "1.2.0",
 			desiredValues: map[string]any{
@@ -242,23 +242,20 @@ func TestIsInstalled(t *testing.T) {
 			expectedInstalled: false,
 			expectedVersion:   "1.3.0",
 			expectedValues: map[string]any{
-				"name": "Pablo",
-				"foo":  "bar",
+				"foo": "bar",
 			},
 			expectedErr: false,
 		},
 		{
-			name:          "new values are empty yet old ones remain in merge",
+			name:          "removed values are dropped from the deployed ones",
 			latestVersion: "1.3.0",
 			minVersion:    "1.2.0",
 			desiredValues: map[string]any{},
 
 			expectedInstalled: false,
 			expectedVersion:   "1.3.0",
-			expectedValues: map[string]any{
-				"name": "Pablo",
-			},
-			expectedErr: false,
+			expectedValues:    map[string]any{},
+			expectedErr:       false,
 		},
 	}
 
@@ -349,7 +346,7 @@ func TestIsInstalledExactVersion(t *testing.T) {
 			expectedErr:       false,
 		},
 		{
-			name:           "exact matches current but values changed and got merged",
+			name:           "exact matches current but values changed",
 			desiredVersion: "1.0.0+up4.5.6-rc.9",
 			desiredValues: map[string]any{
 				"foo": "bar",
@@ -359,8 +356,7 @@ func TestIsInstalledExactVersion(t *testing.T) {
 			expectedInstalled: false,
 			expectedVersion:   "1.0.0+up4.5.6-rc.9",
 			expectedValues: map[string]any{
-				"name": "Pablo",
-				"foo":  "bar",
+				"foo": "bar",
 			},
 			expectedErr: false,
 		},
@@ -402,6 +398,31 @@ func TestIsInstalledExactVersion(t *testing.T) {
 			assert.Equal(t, test.expectedErr, err != nil)
 		})
 	}
+}
+
+func TestDesiredValuesKeepDeployedTolerations(t *testing.T) {
+	t.Parallel()
+
+	tolerations := []any{map[string]any{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}}
+	releases := []*release.Release{{
+		Name:  "rancher-webhook",
+		Info:  &release.Info{Status: releasecommon.StatusDeployed},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Version: "1.0.0"}},
+		Config: map[string]any{
+			"name":        "Pablo",
+			"tolerations": tolerations,
+		},
+	}}
+
+	installed, _, _, err := desiredVersionAndValues(releases, "", "1.0.0", true, map[string]any{"name": "Pablo"})
+	assert.NoError(t, err)
+	assert.True(t, installed)
+
+	installed, version, values, err := desiredVersionAndValues(releases, "", "1.0.0", true, map[string]any{})
+	assert.NoError(t, err)
+	assert.False(t, installed)
+	assert.Equal(t, "1.0.0", version)
+	assert.Equal(t, map[string]any{"tolerations": tolerations}, values)
 }
 
 func TestInstall(t *testing.T) {

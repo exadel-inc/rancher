@@ -67,6 +67,31 @@ func TestGetPrivateImportedClusterLevelRegistry(t *testing.T) {
 			},
 		},
 		{
+			name: "ImportedConfig with whitespace-only URL",
+			cluster: &v3.Cluster{
+				Spec: v3.ClusterSpec{
+					ImportedConfig: &v3.ImportedConfig{
+						PrivateRegistryURL: "  ",
+					},
+				},
+			},
+			expected: nil,
+		},
+		{
+			name: "ImportedConfig with surrounding whitespace in URL",
+			cluster: &v3.Cluster{
+				Spec: v3.ClusterSpec{
+					ImportedConfig: &v3.ImportedConfig{
+						PrivateRegistryURL: " registry.example.com ",
+					},
+				},
+			},
+			expected: &PrivateRegistry{
+				URL:         "registry.example.com",
+				PullSecrets: nil,
+			},
+		},
+		{
 			name: "ImportedConfig with URL and pull secrets",
 			cluster: &v3.Cluster{
 				Spec: v3.ClusterSpec{

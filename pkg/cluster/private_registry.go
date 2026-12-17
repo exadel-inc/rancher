@@ -91,7 +91,7 @@ func GetPrivateRegistry(importedOrHostedCluster *v3.Cluster) (registry *PrivateR
 	if clr := GetImportedPrivateClusterLevelRegistry(importedOrHostedCluster); clr != nil {
 		return clr, false
 	}
-	registryURL := settings.SystemDefaultRegistry.Get()
+	registryURL := strings.TrimSpace(settings.SystemDefaultRegistry.Get())
 	if registryURL == "" {
 		return nil, false
 	}
@@ -114,7 +114,8 @@ func GetImportedPrivateClusterLevelRegistry(cluster *v3.Cluster) *PrivateRegistr
 		return nil
 	}
 
-	url := importedCfg.PrivateRegistryURL
+	// Stray whitespace in a user supplied URL breaks image pulls.
+	url := strings.TrimSpace(importedCfg.PrivateRegistryURL)
 	secrets := importedCfg.PrivateRegistryPullSecrets
 	if url == "" {
 		return nil
@@ -163,7 +164,7 @@ func GeneratePrivateRegistryEncodedDockerConfig(cluster *v3.Cluster, secretListe
 	// or by inheriting the global system default registry configuration setup in Rancher.
 	// Imported and hosted clusters will not have these fields set, as they are only populated by the provv2 generating handlers.
 	// This field is the only reference to the cluster level registry URL for v2prov clusters.
-	if cluster.GetSecret(v3.ClusterPrivateRegistryURL) != "" {
+	if strings.TrimSpace(cluster.GetSecret(v3.ClusterPrivateRegistryURL)) != "" {
 		return generateProvisionedClusterDockerConfig(cluster, secretLister)
 	}
 
@@ -202,7 +203,7 @@ func GeneratePullSecretName(secretName string) string {
 }
 
 func generateProvisionedClusterDockerConfig(cluster *v3.Cluster, secretLister v1.SecretLister) (string, []AgentPullSecret, error) {
-	v2ProvRegistryURL := cluster.GetSecret(v3.ClusterPrivateRegistryURL)
+	v2ProvRegistryURL := strings.TrimSpace(cluster.GetSecret(v3.ClusterPrivateRegistryURL))
 
 	// The PrivateRegistrySecret has the same name both for v1 or v2 provisioning clusters despite being in different areas of the spec
 	registrySecretName := cluster.GetSecret(v3.ClusterPrivateRegistrySecret)

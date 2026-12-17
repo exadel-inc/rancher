@@ -5,6 +5,7 @@ import (
 
 	"github.com/rancher/norman/httperror"
 	"github.com/rancher/norman/types"
+	"github.com/rancher/rancher/pkg/channelserver"
 	v1 "github.com/rancher/rancher/pkg/generated/norman/core/v1"
 	v3 "github.com/rancher/rancher/pkg/generated/norman/management.cattle.io/v3"
 	kd "github.com/rancher/rancher/pkg/kontainerdrivermetadata"
@@ -47,6 +48,7 @@ func (a ActionHandler) deactivate(apiContext *types.APIContext) error {
 }
 
 func (a ActionHandler) refresh(apiContext *types.APIContext) error {
+	channelserver.RequestRemoteRefresh()
 	a.MetadataHandler.Settings.Enqueue(settings.RkeMetadataConfig.Name)
 	apiContext.WriteResponse(http.StatusOK, struct{}{})
 	return nil

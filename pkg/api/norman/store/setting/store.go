@@ -1,6 +1,7 @@
 package setting
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -95,6 +96,15 @@ func validate(id, value string) error {
 	} else {
 		k8sCurrVersions = strings.Split(value, ",")
 		k8sVersion = settings.KubernetesVersion.Get()
+		knownVersions := map[string]interface{}{}
+		if err := json.Unmarshal([]byte(settings.KubernetesVersionToSystemImages.Get()), &knownVersions); err != nil {
+			return httperror.NewAPIError(httperror.ServerError, fmt.Sprintf("failed to read %s: %v", settings.KubernetesVersionToSystemImages.Name, err))
+		}
+		for _, curr := range k8sCurrVersions {
+			if _, ok := knownVersions[curr]; !ok {
+				return httperror.NewAPIError(httperror.InvalidBodyContent, fmt.Sprintf("invalid k8s version %q in k8s-versions-current", curr))
+			}
+		}
 	}
 
 	for _, curr := range k8sCurrVersions {

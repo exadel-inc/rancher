@@ -814,3 +814,19 @@ tests:
         content:
           name: CATTLE_BASE_REGISTRY_PULL_SECRETS
           value: "secret-one,secret-two,secret-three"
+- it: should default server-url from hostname
+  set:
+    hostname: rancher.my.org
+  asserts:
+    - contains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: CATTLE_BASE_SERVER_URL
+          value: "https://rancher.my.org"
+- it: should not set CATTLE_BASE_SERVER_URL without hostname
+  asserts:
+    - notContains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: CATTLE_BASE_SERVER_URL
+          value: "https://"

@@ -160,6 +160,11 @@ spec:
               name: "bootstrap-secret"
               key: "bootstrapPassword"
 {{- end }}
+{{- if .Values.hostname }}
+        # Default (still overridable) server-url so registration commands are generated before the first UI login.
+        - name: CATTLE_BASE_SERVER_URL
+          value: "https://{{ .Values.hostname }}"
+{{- end }}
 {{- if .Values.agentTLSMode }}
         - name: CATTLE_AGENT_TLS_MODE
           value: "{{ .Values.agentTLSMode }}"

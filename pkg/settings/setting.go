@@ -119,7 +119,7 @@ var (
 	RkeMetadataConfig                   = NewSetting("rke-metadata-config", getMetadataConfig())
 	KEv2Operators                       = NewSetting("kev2-operators", "{}")
 	ServerImage                         = NewSetting("server-image", "rancher/rancher")
-	ServerURL                           = NewSetting("server-url", "")
+	ServerURL                           = NewSetting("server-url", "").WithEnvDefault("CATTLE_BASE_SERVER_URL")
 	ServerVersion                       = NewSetting("server-version", "dev")
 	ServerVersionType                   = NewSetting("server-version-type", getVersionType())
 	SystemAgentVersion                  = NewSetting("system-agent-version", "")

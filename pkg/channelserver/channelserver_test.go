@@ -1,6 +1,7 @@
 package channelserver
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -30,4 +31,21 @@ func TestGetURLAndInterval(t *testing.T) {
 			assert.Equal(t, tt.interval, interval)
 		})
 	}
+}
+
+func TestDynamicSourceURL(t *testing.T) {
+	orig := settings.RkeMetadataConfig.Get()
+	t.Cleanup(func() { _ = settings.RkeMetadataConfig.Set(orig) })
+	source := &DynamicSource{}
+
+	assert.NoError(t, settings.RkeMetadataConfig.Set(`{"refresh-interval-minutes":"30","url":"u"}`))
+	assert.Equal(t, "u", source.URL())
+
+	assert.NoError(t, settings.RkeMetadataConfig.Set(`{"refresh-interval-minutes":"0","url":"u"}`))
+	assert.Empty(t, source.URL(), "refresh disabled must not fetch the remote KDM without a request")
+
+	RequestRemoteRefresh()
+	assert.Equal(t, "u", source.URL())
+	_ = Refresh(context.Background())
+	assert.Empty(t, source.URL(), "a requested refresh must only apply once")
 }

@@ -16,6 +16,8 @@ import (
 type MetadataController struct {
 	Settings mgmtcontrollers.SettingController
 	ctx      context.Context
+	// lastValue is the value of the setting at the previous sync, to tell a user edit from the sync at startup.
+	lastValue *string
 }
 
 func Register(ctx context.Context, wContext *wrangler.Context) {
@@ -30,6 +32,11 @@ func (m *MetadataController) sync(_ string, setting *v3.Setting) (*v3.Setting, e
 	if setting == nil || (setting.Name != settings.RkeMetadataConfig.Name) {
 		return nil, nil
 	}
+	if m.lastValue != nil && *m.lastValue != setting.Value {
+		channelserver.RequestRemoteRefresh()
+	}
+	value := setting.Value
+	m.lastValue = &value
 	if err := m.Refresh(); err != nil {
 		return nil, err
 	}

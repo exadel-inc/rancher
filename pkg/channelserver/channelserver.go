@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blang/semver"
@@ -23,6 +24,8 @@ import (
 var (
 	configs     map[string]*config.Config
 	configsInit sync.Once
+	// remoteRefreshRequested lets a user-triggered refresh fetch the remote KDM while refresh-interval-minutes is 0.
+	remoteRefreshRequested atomic.Bool
 )
 
 // GetURLAndInterval returns the KDM URL and refresh interval. An interval of 0 means
@@ -53,7 +56,13 @@ func getChannelServerArg() string {
 	return serverVersion
 }
 
+// RequestRemoteRefresh allows the next Refresh to fetch the remote KDM even if refresh-interval-minutes is 0.
+func RequestRemoteRefresh() {
+	remoteRefreshRequested.Store(true)
+}
+
 func Refresh(ctx context.Context) error {
+	defer remoteRefreshRequested.Store(false)
 	var errs error
 	for _, runtime := range []string{"k3s", "rke2"} {
 		cfg := GetReleaseConfigByRuntime(ctx, runtime)
@@ -73,8 +82,13 @@ func Refresh(ctx context.Context) error {
 
 type DynamicSource struct{}
 
+// URL returns no URL while refresh-interval-minutes is 0 and no refresh was requested, so that neither the startup
+// load nor an upgrade fetches the remote KDM and the bundled data.json is used instead.
 func (d *DynamicSource) URL() string {
-	url, _ := GetURLAndInterval()
+	url, interval := GetURLAndInterval()
+	if interval == 0 && !remoteRefreshRequested.Load() {
+		return ""
+	}
 	return url
 }
 

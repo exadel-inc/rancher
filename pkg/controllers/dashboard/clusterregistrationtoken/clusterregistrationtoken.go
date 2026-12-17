@@ -88,13 +88,32 @@ func (h *handler) onFeatureChange(_ string, obj *v3.Feature) (*v3.Feature, error
 	return obj, h.enqueueCRTsWithoutExpiry()
 }
 
-// onSettingChange re-enqueues all CRTs without an ExpiresAt when the default
-// CRT TTL setting changes, so they pick up the newly configured TTL.
+// onSettingChange re-enqueues all CRTs when server-url changes, since their
+// registration commands are empty until it is set (e.g. clusters created via
+// the API before the first UI login), and re-enqueues CRTs without an
+// ExpiresAt when the default CRT TTL setting changes.
 func (h *handler) onSettingChange(_ string, obj *v3.Setting) (*v3.Setting, error) {
-	if obj == nil || obj.Name != settings.CRTDefaultTTL.Name {
+	if obj == nil {
 		return obj, nil
 	}
-	return obj, h.enqueueCRTsWithoutExpiry()
+	switch obj.Name {
+	case settings.ServerURL.Name:
+		return obj, h.enqueueAllCRTs()
+	case settings.CRTDefaultTTL.Name:
+		return obj, h.enqueueCRTsWithoutExpiry()
+	}
+	return obj, nil
+}
+
+func (h *handler) enqueueAllCRTs() error {
+	crts, err := h.clusterRegistrationTokenCache.List("", labels.Everything())
+	if err != nil {
+		return err
+	}
+	for _, crt := range crts {
+		h.clusterRegistrationTokenController.Enqueue(crt.Namespace, crt.Name)
+	}
+	return nil
 }
 
 // enqueueCRTsWithoutExpiry re-enqueues CRTs whose token Secret has no expiresAt yet.

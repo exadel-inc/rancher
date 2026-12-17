@@ -6,12 +6,14 @@ import (
 
 	v3 "github.com/rancher/rancher/pkg/apis/management.cattle.io/v3"
 	"github.com/rancher/rancher/pkg/features"
+	"github.com/rancher/rancher/pkg/settings"
 	"github.com/rancher/wrangler/v3/pkg/generic/fake"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 // test helpers
@@ -323,4 +325,24 @@ func TestEnsureCRTTokenReaderRole_StableOrderingAvoidsSpuriousUpdate(t *testing.
 	}
 
 	require.NoError(t, h.ensureCRTTokenReaderRole(namespace))
+}
+
+// CRTs created before server-url is set have empty registration commands; a
+// server-url change must re-enqueue them so the commands get populated.
+func TestOnSettingChange_ServerURLEnqueuesAllCRTs(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	crtCache := fake.NewMockCacheInterface[*v3.ClusterRegistrationToken](ctrl)
+	crtController := fake.NewMockControllerInterface[*v3.ClusterRegistrationToken, *v3.ClusterRegistrationTokenList](ctrl)
+	crts := []*v3.ClusterRegistrationToken{
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "c-a", Name: "default-token"}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "c-b", Name: "default-token"}},
+	}
+	crtCache.EXPECT().List("", labels.Everything()).Return(crts, nil)
+	crtController.EXPECT().Enqueue("c-a", "default-token")
+	crtController.EXPECT().Enqueue("c-b", "default-token")
+
+	h := &handler{clusterRegistrationTokenCache: crtCache, clusterRegistrationTokenController: crtController}
+	setting := &v3.Setting{ObjectMeta: metav1.ObjectMeta{Name: settings.ServerURL.Name}}
+	_, err := h.onSettingChange(setting.Name, setting)
+	require.NoError(t, err)
 }

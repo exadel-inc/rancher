@@ -220,7 +220,7 @@ func (m *Lifecycle) download(obj *v32.NodeDriver) (*v32.NodeDriver, error) {
 		},
 	}
 	dynamicSchema.Labels = map[string]string{}
-	dynamicSchema.Labels[driverNameLabel] = obj.Spec.DisplayName
+	dynamicSchema.Labels[driverNameLabel] = obj.Name
 
 	_, err = m.schemaClient.Create(dynamicSchema)
 	if err != nil {
@@ -232,6 +232,11 @@ func (m *Lifecycle) download(obj *v32.NodeDriver) (*v32.NodeDriver, error) {
 			return obj, err
 		}
 		ds.Spec.ResourceFields = resourceFields
+		if ds.Labels == nil {
+			ds.Labels = map[string]string{}
+		}
+		// Relabel schemas created when the label held the display name, which is not unique.
+		ds.Labels[driverNameLabel] = obj.Name
 
 		_, err = m.schemaClient.Update(ds)
 		if err != nil {
@@ -352,12 +357,22 @@ func (m *Lifecycle) Updated(obj *v32.NodeDriver) (runtime.Object, error) {
 		return obj, err
 	}
 
-	if err := m.createOrUpdateNodeForEmbeddedType(obj.Spec.DisplayName+"config", obj.Spec.DisplayName+"Config", obj.Spec.Active); err != nil {
+	configEmbedded, credEmbedded := obj.Spec.Active, obj.Spec.Active || obj.Spec.AddCloudCredential
+	if !obj.Spec.Active {
+		other, err := m.driverSharingDisplayName(obj)
+		if err != nil {
+			return obj, err
+		}
+		configEmbedded = other != nil && other.Spec.Active
+		credEmbedded = credEmbedded || other != nil
+	}
+
+	if err := m.createOrUpdateNodeForEmbeddedType(obj.Spec.DisplayName+"config", obj.Spec.DisplayName+"Config", configEmbedded); err != nil {
 		return obj, err
 	}
 
 	if err := m.createOrUpdateNodeForEmbeddedTypeCredential(credentialConfigSchemaName(obj.Spec.DisplayName),
-		obj.Spec.DisplayName+"credentialConfig", obj.Spec.Active || obj.Spec.AddCloudCredential); err != nil {
+		obj.Spec.DisplayName+"credentialConfig", credEmbedded); err != nil {
 		return obj, err
 	}
 
@@ -368,8 +383,16 @@ func (m *Lifecycle) Updated(obj *v32.NodeDriver) (runtime.Object, error) {
 }
 
 func (m *Lifecycle) Remove(obj *v32.NodeDriver) (runtime.Object, error) {
+	other, err := m.driverSharingDisplayName(obj)
+	if err != nil {
+		return obj, err
+	}
+	if other != nil {
+		return obj, m.handOverSchemas(obj, other)
+	}
+
 	schemas, err := m.schemaClient.List(metav1.ListOptions{
-		LabelSelector: fmt.Sprintf("%s=%s", driverNameLabel, obj.Spec.DisplayName),
+		LabelSelector: fmt.Sprintf("%s=%s", driverNameLabel, obj.Name),
 	})
 	if err != nil {
 		return obj, err
@@ -385,6 +408,60 @@ func (m *Lifecycle) Remove(obj *v32.NodeDriver) (runtime.Object, error) {
 		return obj, err
 	}
 	return obj, nil
+}
+
+// driverSharingDisplayName returns another live NodeDriver with obj's display name that still needs the
+// schemas keyed by that display name, and therefore the CRDs generated from them, or nil if there is none.
+func (m *Lifecycle) driverSharingDisplayName(obj *v32.NodeDriver) (*v32.NodeDriver, error) {
+	list, err := m.nodeDriverClient.List(metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var shared *v32.NodeDriver
+	for i := range list.Items {
+		d := &list.Items[i]
+		if d.Name == obj.Name || d.Spec.DisplayName != obj.Spec.DisplayName || d.DeletionTimestamp != nil {
+			continue
+		}
+		if d.Spec.Active {
+			return d, nil
+		}
+		if d.Spec.AddCloudCredential && shared == nil {
+			shared = d
+		}
+	}
+	return shared, nil
+}
+
+// handOverSchemas moves the label and owner reference of the schemas keyed by obj's display name to other,
+// so that neither Remove nor garbage collection of obj deletes them while other still uses them.
+func (m *Lifecycle) handOverSchemas(obj, other *v32.NodeDriver) error {
+	for _, name := range []string{obj.Spec.DisplayName + "config", credentialConfigSchemaName(obj.Spec.DisplayName)} {
+		schema, err := m.schemaClient.Get(name, metav1.GetOptions{})
+		if errors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if _, ok := schema.Labels[driverNameLabel]; ok {
+			schema.Labels[driverNameLabel] = other.Name
+		}
+		for i, ref := range schema.OwnerReferences {
+			if ref.UID == obj.UID {
+				schema.OwnerReferences[i] = metav1.OwnerReference{
+					UID:        other.UID,
+					Kind:       other.Kind,
+					APIVersion: other.APIVersion,
+					Name:       other.Name,
+				}
+			}
+		}
+		logrus.Infof("Handing over schema %s from node driver %s to %s", name, obj.Name, other.Name)
+		if _, err := m.schemaClient.Update(schema); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Lifecycle) createOrUpdateNodeForEmbeddedTypeCredential(embeddedType, fieldName string, embedded bool) error {
